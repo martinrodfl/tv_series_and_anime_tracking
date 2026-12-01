@@ -1,4 +1,5 @@
 import AppBar from '@mui/material/AppBar'
+import Badge from '@mui/material/Badge'
 import BottomNavigation from '@mui/material/BottomNavigation'
 import BottomNavigationAction from '@mui/material/BottomNavigationAction'
 import Box from '@mui/material/Box'
@@ -14,6 +15,7 @@ import SearchIcon from '@mui/icons-material/Search'
 import VideoLibraryIcon from '@mui/icons-material/VideoLibrary'
 import type { ReactElement } from 'react'
 import { Link as RouterLink, Outlet, useLocation } from 'react-router'
+import { useNoveltyBadge } from '../hooks/useNovelties'
 
 interface NavItem {
   label: string
@@ -27,6 +29,18 @@ const NAV_ITEMS: NavItem[] = [
   { label: 'Buscar', path: '/search', icon: <SearchIcon /> },
 ]
 
+const hasBadge = (item: NavItem, unseenNovelties: number) => item.path === '/' && unseenNovelties > 0
+
+// El punto avisa de novedades sin ver; el texto «Hay novedades» va en el atributo title del enlace.
+const withBadge = (item: NavItem, unseenNovelties: number) =>
+  hasBadge(item, unseenNovelties) ? (
+    <Badge variant="dot" color="error">
+      {item.icon}
+    </Badge>
+  ) : (
+    item.icon
+  )
+
 const isActive = (itemPath: string, pathname: string) =>
   itemPath === '/' ? pathname === '/' : pathname.startsWith(itemPath)
 
@@ -34,6 +48,7 @@ export default function AppLayout() {
   const theme = useTheme()
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'))
   const { pathname } = useLocation()
+  const unseenNovelties = useNoveltyBadge()
   const activePath = NAV_ITEMS.find((item) => isActive(item.path, pathname))?.path ?? false
 
   return (
@@ -51,8 +66,9 @@ export default function AppLayout() {
                   component={RouterLink}
                   to={item.path}
                   color={activePath === item.path ? 'primary' : 'inherit'}
-                  startIcon={item.icon}
+                  startIcon={withBadge(item, unseenNovelties)}
                   aria-current={activePath === item.path ? 'page' : undefined}
+                  title={hasBadge(item, unseenNovelties) ? 'Hay novedades' : undefined}
                 >
                   {item.label}
                 </Button>
@@ -85,7 +101,8 @@ export default function AppLayout() {
                 to={item.path}
                 value={item.path}
                 label={item.label}
-                icon={item.icon}
+                icon={withBadge(item, unseenNovelties)}
+                title={hasBadge(item, unseenNovelties) ? 'Hay novedades' : undefined}
               />
             ))}
           </BottomNavigation>

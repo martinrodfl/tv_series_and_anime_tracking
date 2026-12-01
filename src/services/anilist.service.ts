@@ -1,4 +1,4 @@
-import { SERIES_FORMATS, SERIES_RELATION_TYPES } from '../utils/series'
+import { SEASON_FORMATS, SERIES_FORMATS, SERIES_RELATION_TYPES } from '../utils/series'
 import type {
   AnimeDates,
   AnimeDetail,
@@ -6,7 +6,9 @@ import type {
   AnimeSearchResult,
   PartialDate,
   SearchPage,
+  SequelInfo,
   SeriesLinks,
+  NoveltySource,
 } from '../types/anime'
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co'
@@ -67,6 +69,35 @@ query ($ids: [Int], $perPage: Int!) {
 
 /** Máximo de anime por petición de relaciones (límite de `perPage` en AniList). */
 export const RELATIONS_BATCH_SIZE = 50
+
+const NOVELTIES_QUERY = `
+query ($ids: [Int], $perPage: Int!) {
+  Page(page: 1, perPage: $perPage) {
+    media(id_in: $ids, type: ANIME) {
+      id
+      status
+      episodes
+      startDate { year month day }
+      nextAiringEpisode { episode airingAt }
+      relations {
+        edges {
+          relationType(version: 2)
+          node {
+            id
+            type
+            format
+            status
+            episodes
+            title { romaji english }
+            coverImage { large medium }
+            startDate { year month day }
+            nextAiringEpisode { episode airingAt }
+          }
+        }
+      }
+    }
+  }
+}`
 
 export type AniListErrorKind =
   | 'network'
@@ -210,6 +241,50 @@ function parseSeriesLinks(media: unknown): SeriesLinks | null {
   }
 }
 
+function parseNextAiring(value: unknown): { episode: number | null; airingAt: number | null } {
+  const next = isRecord(value) ? value : {}
+  return { episode: asPositiveInteger(next.episode), airingAt: asPositiveInteger(next.airingAt) }
+}
+
+function parseNoveltySource(media: unknown): NoveltySource | null {
+  if (!isRecord(media)) return null
+  const anilistId = asPositiveInteger(media.id)
+  if (anilistId === null) return null
+
+  const sequels: SequelInfo[] = []
+  const edges = isRecord(media.relations) && Array.isArray(media.relations.edges) ? media.relations.edges : []
+  for (const edge of edges) {
+    if (!isRecord(edge) || edge.relationType !== 'SEQUEL' || !isRecord(edge.node)) continue
+    if (edge.node.type !== 'ANIME' || !SEASON_FORMATS.includes(asString(edge.node.format) ?? '')) continue
+    const metadata = parseMedia(edge.node)
+    if (!metadata || metadata.anilistId === anilistId || sequels.some((s) => s.anilistId === metadata.anilistId)) continue
+    sequels.push({
+      ...metadata,
+      startDate: parsePartialDate(edge.node.startDate),
+      nextAiringAt: parseNextAiring(edge.node.nextAiringEpisode).airingAt,
+    })
+  }
+
+  const next = parseNextAiring(media.nextAiringEpisode)
+  return {
+    anilistId,
+    status: asString(media.status),
+    startDate: parsePartialDate(media.startDate),
+    episodes: asPositiveInteger(media.episodes),
+    nextEpisode: next.episode,
+    nextAiringAt: next.airingAt,
+    sequels,
+  }
+}
+
+function parseNoveltySourcesPage(body: unknown): NoveltySource[] {
+  const page = isRecord(body) && isRecord(body.data) ? body.data.Page : undefined
+  if (!isRecord(page) || !Array.isArray(page.media)) {
+    throw new AniListError('invalid-response', 'AniList devolvió una respuesta inesperada.')
+  }
+  return page.media.map(parseNoveltySource).filter((source): source is NoveltySource => source !== null)
+}
+
 function parseSeriesLinksPage(body: unknown): SeriesLinks[] {
   const page = isRecord(body) && isRecord(body.data) ? body.data.Page : undefined
   if (!isRecord(page) || !Array.isArray(page.media)) {
@@ -297,6 +372,18 @@ export function createAniListService(fetchImpl: FetchLike = (input, init) => fet
       return result
     },
 
+    /** Estado, fechas, próximo episodio y secuelas de muchos anime, en tandas de 50. */
+    async getNoveltySources(anilistIds: number[], { signal }: RequestOptions = {}): Promise<NoveltySource[]> {
+      const ids = [...new Set(anilistIds)]
+      const result: NoveltySource[] = []
+      for (let start = 0; start < ids.length; start += RELATIONS_BATCH_SIZE) {
+        const batch = ids.slice(start, start + RELATIONS_BATCH_SIZE)
+        const body = await request(NOVELTIES_QUERY, { ids: batch, perPage: batch.length }, signal)
+        result.push(...parseNoveltySourcesPage(body))
+      }
+      return result
+    },
+
     async getAnimeById(anilistId: number, { signal }: RequestOptions = {}): Promise<AnimeDetail> {
       const body = await request(DETAIL_QUERY, { id: anilistId }, signal)
       return parseDetail(body)
@@ -304,4 +391,4 @@ export function createAniListService(fetchImpl: FetchLike = (input, init) => fet
   }
 }
 
-export const { searchAnime, getAnimeById, getSeriesLinks } = createAniListService()
+export const { searchAnime, getAnimeById, getSeriesLinks, getNoveltySources } = createAniListService()

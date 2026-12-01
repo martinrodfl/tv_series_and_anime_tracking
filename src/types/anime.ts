@@ -90,3 +90,22 @@ export interface SeriesLinks {
   /** Ids de los anime vecinos que pueden ser parte de la misma serie (sin música). */
   related: number[]
 }
+
+/** Una secuela (temporada nueva) tal como la informa AniList, con lo mínimo para avisar y poder agregarla. */
+export interface SequelInfo extends AnimeMetadata {
+  startDate: PartialDate | null
+  /** Momento (segundos Unix) en que se emite el próximo episodio, si AniList lo informa. */
+  nextAiringAt: number | null
+}
+
+/** Datos frescos de AniList sobre un anime de la biblioteca, para detectar novedades. */
+export interface NoveltySource {
+  anilistId: number
+  status: string | null
+  startDate: PartialDate | null
+  episodes: number | null
+  nextEpisode: number | null
+  nextAiringAt: number | null
+  /** Solo secuelas de formato TV, TV corto u ONA. */
+  sequels: SequelInfo[]
+}

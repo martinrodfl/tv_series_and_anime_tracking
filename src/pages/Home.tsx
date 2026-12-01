@@ -9,7 +9,12 @@ import Typography from '@mui/material/Typography'
 import { Link as RouterLink } from 'react-router'
 import AnimeCard from '../components/AnimeCard'
 import BackupPanel from '../components/BackupPanel'
+import NoticeSnackbar from '../components/NoticeSnackbar'
+import NoveltiesSection from '../components/NoveltiesSection'
 import { useLibrary } from '../hooks/useLibrary'
+import { useNotice } from '../hooks/useNotice'
+import { useNoveltyFeed } from '../hooks/useNovelties'
+import { getDisplayTitle } from '../utils/anime'
 import { USER_STATUS_LABELS } from '../utils/anime'
 import { summarizeLibrary } from '../utils/library'
 
@@ -25,7 +30,9 @@ function Stat({ label, value }: { label: string; value: number }) {
 }
 
 export default function Home() {
-  const { status, entries, watchedCounts } = useLibrary()
+  const { status, entries, watchedCounts, addAnime } = useLibrary()
+  const novelties = useNoveltyFeed(entries, watchedCounts, status === 'ready')
+  const { notice, clearNotice, run } = useNotice()
   const summary = summarizeLibrary(entries)
   const watchedEpisodes = [...watchedCounts.values()].reduce((sum, count) => sum + count, 0)
 
@@ -42,6 +49,24 @@ export default function Home() {
       )}
 
       {status === 'error' && <Alert severity="error">No se pudo leer tu biblioteca.</Alert>}
+
+      {status === 'ready' && (
+        <NoveltiesSection
+          items={novelties.items}
+          fetchStatus={novelties.fetchStatus}
+          error={novelties.error}
+          checkedAt={novelties.checkedAt}
+          onRefresh={novelties.refresh}
+          onDismiss={novelties.dismiss}
+          onAdd={(anime) =>
+            void run(
+              () => addAnime(anime),
+              `«${getDisplayTitle(anime)}» se agregó a la biblioteca.`,
+              `No se pudo agregar «${getDisplayTitle(anime)}» a la biblioteca.`,
+            )
+          }
+        />
+      )}
 
       {status === 'ready' && summary.total === 0 && (
         <Alert
@@ -82,6 +107,8 @@ export default function Home() {
           </Grid>
         </>
       )}
+
+      <NoticeSnackbar notice={notice} onClose={clearNotice} />
 
       <BackupPanel currentAnime={entries.length} currentEpisodes={watchedEpisodes} />
     </>

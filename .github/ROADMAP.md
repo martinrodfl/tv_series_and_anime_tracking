@@ -2,7 +2,7 @@
 
 Plan por etapas. Se implementa una a la vez y cada etapa debe quedar ejecutable. Las reglas permanentes del proyecto están en `.github/copilot-instructions.md`.
 
-**Etapa actual:** 7 (completa; falta publicarla y revisarla en el dispositivo)
+**Etapa actual:** 8 (completa; falta publicarla y revisarla en el dispositivo)
 
 ## Objetivo del MVP
 
@@ -99,6 +99,21 @@ Decisiones tomadas: detección automática **con confirmación**; en la bibliote
 - [x] Pruebas de la lógica, el servicio, el repositorio, la migración y las pantallas.
 
 Límites conocidos: solo se agrupa lo que esté en la biblioteca y sea vecino directo en AniList (si falta una pieza intermedia que no se tenga, no se enlazan); lo que el usuario rechace o separe puede volver a proponerse en la siguiente detección; una cadena larga puede mezclar series (p. ej. Naruto → Naruto Shippuden → Boruto), por eso cada grupo se confirma y cada temporada se puede sacar.
+
+## Etapa 8 — Novedades en Inicio
+
+Idea: no tener que acordarse de revisar si salió la siguiente temporada de algo que se está siguiendo. Inicio muestra una sección «Novedades» (solo cuando hay algo) y el menú «Inicio» lleva un punto si hay avisos sin ver.
+
+Decisiones tomadas: avisar de (1) secuelas de TV, TV corto u ONA de los anime que se están viendo o ya se completaron, (2) anime de la biblioteca que aún no se estrenaron (o que acaban de estrenarse) y (3) episodios nuevos de lo que se está viendo. Hay indicador en el menú.
+
+- [x] Servicio de AniList: una consulta por lotes (hasta 50 anime) con estado, fecha de estreno, próximo episodio y secuelas (con sus metadatos mínimos) de cada anime.
+- [x] Lógica pura: construir los avisos («Ya salió», «Próximamente», «Episodios nuevos») y describir la fecha según lo que AniList informe: «en 60 días · 16 ene 2027», «octubre de 2027», «2027» o «fecha por confirmar»; nunca inventar días.
+- [x] Guardar en el dispositivo lo consultado (para verlo sin conexión y no consultar más de una vez al día), los avisos descartados y los ya vistos. No forma parte de la biblioteca ni del respaldo JSON.
+- [x] Sección «Novedades» en Inicio con «Agregar a la biblioteca», «Descartar» y «Actualizar»; el progreso de episodios nuevos se recalcula al marcar episodios, sin volver a consultar.
+- [x] Punto en el menú «Inicio» mientras haya avisos nuevos sin ver.
+- [x] Pruebas de la lógica, el servicio, el almacenamiento y las pantallas.
+
+Límites conocidos: solo se consulta al abrir la app (no hay notificaciones con la app cerrada porque no hay backend); AniList actualiza las fechas con retraso y pueden cambiar; una secuela que no está anunciada no aparece; la cuenta atrás en días solo existe si AniList informa el día.
 
 ## Criterios de aceptación del MVP
 

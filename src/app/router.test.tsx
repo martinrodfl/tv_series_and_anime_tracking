@@ -1,8 +1,11 @@
 import { ThemeProvider } from '@mui/material/styles'
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { RouterProvider } from 'react-router'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { animeRepository } from '../db/anime.repository'
+import { db } from '../db/database'
+import { resetNoveltyStore, updateNoveltyState } from '../hooks/noveltiesStore'
 import { createTestRouter } from './router'
 import { darkTheme } from './theme'
 
@@ -10,6 +13,7 @@ import { darkTheme } from './theme'
 vi.mock('../services/anilist.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/anilist.service')>()),
   getAnimeById: vi.fn(() => new Promise(() => {})),
+  getNoveltySources: vi.fn(async () => []),
 }))
 
 function mockViewport(isDesktop: boolean) {
@@ -80,5 +84,81 @@ describe.each([
 
     await user.click(screen.getByRole('link', { name: 'Inicio' }))
     expect(screen.getByRole('heading', { level: 1, name: 'Inicio' })).toBeInTheDocument()
+  })
+})
+
+describe('punto de novedades en el menú', () => {
+  beforeEach(async () => {
+    localStorage.clear()
+    resetNoveltyStore()
+    await db.library.clear()
+    await db.watchedEpisodes.clear()
+  })
+
+  const seedWithSequel = async () => {
+    await animeRepository.addToLibrary({
+      anilistId: 1,
+      title: { romaji: 'Frieren', english: null },
+      coverUrl: null,
+      format: 'TV',
+      airingStatus: 'FINISHED',
+      episodes: 12,
+      nextEpisode: null,
+    })
+    await animeRepository.updateLibraryEntry(1, { userStatus: 'completed' })
+    // Consulta reciente y de la misma biblioteca: no hace falta volver a consultar.
+    updateNoveltyState(() => ({
+      checkedAt: Date.now(),
+      signature: '1',
+      sources: [
+        {
+          anilistId: 1,
+          status: 'FINISHED',
+          startDate: null,
+          episodes: 12,
+          nextEpisode: null,
+          nextAiringAt: null,
+          sequels: [
+            {
+              anilistId: 2,
+              title: { romaji: 'Frieren 2', english: null },
+              coverUrl: null,
+              format: 'TV',
+              airingStatus: 'NOT_YET_RELEASED',
+              episodes: null,
+              nextEpisode: null,
+              startDate: { year: 2027, month: 10, day: null },
+              nextAiringAt: null,
+            },
+          ],
+        },
+      ],
+    }))
+  }
+
+  it.each([
+    ['escritorio', true],
+    ['móvil', false],
+  ])('aparece en Inicio si hay avisos sin ver y se apaga al entrar a verlos (%s)', async (_name, isDesktop) => {
+    mockViewport(isDesktop)
+    await seedWithSequel()
+    const user = userEvent.setup()
+    renderAt('/library')
+
+    const inicio = await screen.findByRole('link', { name: 'Inicio' })
+    await waitFor(() => expect(inicio).toHaveAttribute('title', 'Hay novedades'))
+    expect(screen.getByRole('link', { name: 'Biblioteca' })).not.toHaveAttribute('title')
+
+    await user.click(inicio)
+
+    expect(await screen.findByText('Frieren 2')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Inicio' })).not.toHaveAttribute('title'))
+  })
+
+  it('no aparece si no hay avisos', async () => {
+    mockViewport(true)
+    renderAt('/library')
+    const inicio = await screen.findByRole('link', { name: 'Inicio' })
+    expect(inicio).not.toHaveAttribute('title')
   })
 })

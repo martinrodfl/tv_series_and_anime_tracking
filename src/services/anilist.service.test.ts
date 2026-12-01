@@ -287,3 +287,93 @@ describe('getSeriesLinks', () => {
     await expect(limited.service.getSeriesLinks([1])).rejects.toMatchObject({ kind: 'rate-limit' })
   })
 })
+
+describe('getNoveltySources', () => {
+  const node = (id: number, overrides: Record<string, unknown> = {}) => ({
+    id,
+    type: 'ANIME',
+    format: 'TV',
+    status: 'NOT_YET_RELEASED',
+    episodes: null,
+    title: { romaji: `Anime ${id}`, english: null },
+    coverImage: { large: `https://img/${id}.jpg` },
+    startDate: { year: 2027, month: 10, day: null },
+    nextAiringEpisode: null,
+    ...overrides,
+  })
+
+  it('devuelve estado, fechas, próximo episodio y solo las secuelas de tipo temporada', async () => {
+    const { service, fetchMock } = serviceWith(async () =>
+      jsonResponse({
+        data: {
+          Page: {
+            media: [
+              {
+                id: 1,
+                status: 'RELEASING',
+                episodes: 24,
+                startDate: { year: 2026, month: 1, day: 16 },
+                nextAiringEpisode: { episode: 6, airingAt: 1_800_000_000 },
+                relations: {
+                  edges: [
+                    { relationType: 'SEQUEL', node: node(2) },
+                    { relationType: 'SEQUEL', node: node(2) },
+                    { relationType: 'SEQUEL', node: node(3, { format: 'MOVIE' }) },
+                    { relationType: 'SEQUEL', node: node(4, { type: 'MANGA' }) },
+                    { relationType: 'PREQUEL', node: node(5) },
+                    { relationType: 'SEQUEL', node: node(1) },
+                    { relationType: 'SEQUEL', node: node(6, { status: 'RELEASING', nextAiringEpisode: { episode: 2, airingAt: 1_800_100_000 } }) },
+                  ],
+                },
+              },
+              { id: 'x' },
+            ],
+          },
+        },
+      }),
+    )
+
+    const [source] = await service.getNoveltySources([1, 1])
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string).variables).toEqual({ ids: [1], perPage: 1 })
+    expect(source).toMatchObject({
+      anilistId: 1,
+      status: 'RELEASING',
+      episodes: 24,
+      startDate: { year: 2026, month: 1, day: 16 },
+      nextEpisode: 6,
+      nextAiringAt: 1_800_000_000,
+    })
+    expect(source.sequels.map((s) => s.anilistId)).toEqual([2, 6])
+    expect(source.sequels[0]).toMatchObject({
+      title: { romaji: 'Anime 2', english: null },
+      coverUrl: 'https://img/2.jpg',
+      airingStatus: 'NOT_YET_RELEASED',
+      startDate: { year: 2027, month: 10, day: null },
+      nextAiringAt: null,
+    })
+    expect(source.sequels[1]).toMatchObject({ nextEpisode: 2, nextAiringAt: 1_800_100_000 })
+  })
+
+  it('usa valores nulos cuando faltan datos, divide en tandas y propaga errores', async () => {
+    const { service, fetchMock } = serviceWith(async () => jsonResponse({ data: { Page: { media: [{ id: 7 }] } } }))
+    expect((await service.getNoveltySources([7]))[0]).toEqual({
+      anilistId: 7,
+      status: null,
+      startDate: null,
+      episodes: null,
+      nextEpisode: null,
+      nextAiringAt: null,
+      sequels: [],
+    })
+    expect(await service.getNoveltySources([])).toEqual([])
+
+    fetchMock.mockClear()
+    await service.getNoveltySources(Array.from({ length: 101 }, (_, i) => i + 1))
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+
+    const limited = serviceWith(async () => new Response('{}', { status: 429 }))
+    await expect(limited.service.getNoveltySources([1])).rejects.toMatchObject({ kind: 'rate-limit' })
+  })
+})
