@@ -1,5 +1,5 @@
 import { ThemeProvider } from '@mui/material/styles'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
 import { beforeEach, describe, expect, it } from 'vitest'
@@ -39,6 +39,7 @@ function renderLibrary(path = '/library') {
 const titles = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
 
 beforeEach(async () => {
+  localStorage.clear()
   await db.library.clear()
   await db.watchedEpisodes.clear()
 })
@@ -102,6 +103,52 @@ describe('/library', () => {
     expect(await screen.findByText('Ningún anime coincide con los filtros.')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Limpiar filtros' }))
     expect(titles()).toHaveLength(3)
+  })
+
+  it('permite cambiar a la vista compacta, que muestra estado, progreso y puntuación en una línea', async () => {
+    const user = userEvent.setup()
+    renderLibrary()
+
+    expect(await screen.findByRole('button', { name: 'Vista de tarjetas' })).toHaveAttribute('aria-pressed', 'true')
+    await user.click(screen.getByRole('button', { name: 'Vista compacta' }))
+
+    expect(screen.getByRole('button', { name: 'Vista compacta' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByText('Viendo · 4 / 10 (40 %) · ★ 7/10')).toBeInTheDocument()
+    expect(screen.getByText('Completado · Progreso no disponible · ★ 9/10')).toBeInTheDocument()
+    expect(screen.queryByText('TV · 10 episodios')).not.toBeInTheDocument()
+    expect(titles()).toHaveLength(3)
+  })
+
+  it('recuerda la vista elegida y pulsar la vista activa no la deshace', async () => {
+    const user = userEvent.setup()
+    renderLibrary()
+    await user.click(await screen.findByRole('button', { name: 'Vista compacta' }))
+    await user.click(screen.getByRole('button', { name: 'Vista compacta' }))
+    expect(screen.getByRole('button', { name: 'Vista compacta' })).toHaveAttribute('aria-pressed', 'true')
+    expect(localStorage.getItem('anime-tracker:library-view')).toBe('compact')
+    cleanup()
+
+    renderLibrary()
+    expect(await screen.findByRole('button', { name: 'Vista compacta' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('ignora un valor guardado inválido y usa las tarjetas', async () => {
+    localStorage.setItem('anime-tracker:library-view', 'otra')
+    renderLibrary()
+    expect(await screen.findByRole('button', { name: 'Vista de tarjetas' })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('en la vista compacta se puede marcar favorito y quitar con confirmación', async () => {
+    localStorage.setItem('anime-tracker:library-view', 'compact')
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'Favorito: «Akira»' }))
+    await waitFor(async () => expect((await animeRepository.getLibraryEntry(3))?.favorite).toBe(true))
+
+    await user.click(screen.getByRole('button', { name: 'Quitar «Akira» de la biblioteca' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Quitar' }))
+    await waitFor(async () => expect(await animeRepository.getLibraryEntry(3)).toBeUndefined())
   })
 
   it('cambia el favorito desde la tarjeta y se guarda', async () => {

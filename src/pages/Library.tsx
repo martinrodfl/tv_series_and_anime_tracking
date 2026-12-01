@@ -1,3 +1,5 @@
+import ViewAgendaIcon from '@mui/icons-material/ViewAgenda'
+import ViewListIcon from '@mui/icons-material/ViewList'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
@@ -10,13 +12,16 @@ import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Typography from '@mui/material/Typography'
 import { Link as RouterLink, useSearchParams } from 'react-router'
 import AnimeCard from '../components/AnimeCard'
+import CompactAnimeRow from '../components/CompactAnimeRow'
 import FavoriteButton from '../components/FavoriteButton'
 import NoticeSnackbar from '../components/NoticeSnackbar'
 import RemoveAnimeButton from '../components/RemoveAnimeButton'
 import { useLibrary } from '../hooks/useLibrary'
+import { LIBRARY_VIEWS, useLibraryView } from '../hooks/useLibraryView'
 import { useNotice } from '../hooks/useNotice'
 import { USER_STATUSES, type LibraryEntry } from '../types/anime'
 import { getDisplayTitle, USER_STATUS_LABELS } from '../utils/anime'
@@ -52,6 +57,7 @@ export default function Library() {
   const { status, entries, watchedCounts, setFavorite, removeAnime } = useLibrary()
   const [params, setParams] = useSearchParams()
   const { notice, clearNotice, run } = useNotice()
+  const { view, setView } = useLibraryView()
 
   const filters = readFilters(params)
   const visible = filterAndSortLibrary(entries, filters)
@@ -60,9 +66,46 @@ export default function Library() {
   const updateFilters = (changes: Partial<LibraryFilters>) =>
     setParams(writeFilters({ ...filters, ...changes }), { replace: true })
 
-  const renderEntry = (entry: LibraryEntry) => {
+  const renderActions = (entry: LibraryEntry) => {
     const title = getDisplayTitle(entry)
-    const watchedCount = watchedCounts.get(entry.anilistId) ?? 0
+    return (
+      <>
+        <FavoriteButton
+          favorite={entry.favorite}
+          title={title}
+          onToggle={(favorite) =>
+            void run(() => setFavorite(entry.anilistId, favorite), null, 'No se pudo cambiar el favorito.')
+          }
+        />
+        <RemoveAnimeButton
+          title={title}
+          watchedCount={watchedCounts.get(entry.anilistId) ?? 0}
+          onRemove={() =>
+            void run(
+              () => removeAnime(entry.anilistId),
+              `«${title}» se quitó de la biblioteca.`,
+              `No se pudo quitar «${title}» de la biblioteca.`,
+            )
+          }
+        />
+      </>
+    )
+  }
+
+  const renderEntry = (entry: LibraryEntry) => {
+    const progress = describeProgress(watchedCounts.get(entry.anilistId) ?? 0, getAvailableEpisodes(entry))
+
+    if (view === 'compact') {
+      const details = [
+        USER_STATUS_LABELS[entry.userStatus],
+        progress,
+        entry.rating !== null ? `★ ${entry.rating}/10` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return <CompactAnimeRow anime={entry} details={details} actions={renderActions(entry)} />
+    }
+
     return (
       <AnimeCard
         anime={entry}
@@ -71,29 +114,12 @@ export default function Library() {
             <Chip label={USER_STATUS_LABELS[entry.userStatus]} size="small" />
             {entry.rating !== null && <Chip label={`★ ${entry.rating}/10`} size="small" variant="outlined" />}
             <Box sx={{ flexGrow: 1 }} />
-            <FavoriteButton
-              favorite={entry.favorite}
-              title={title}
-              onToggle={(favorite) =>
-                void run(() => setFavorite(entry.anilistId, favorite), null, 'No se pudo cambiar el favorito.')
-              }
-            />
-            <RemoveAnimeButton
-              title={title}
-              watchedCount={watchedCount}
-              onRemove={() =>
-                void run(
-                  () => removeAnime(entry.anilistId),
-                  `«${title}» se quitó de la biblioteca.`,
-                  `No se pudo quitar «${title}» de la biblioteca.`,
-                )
-              }
-            />
+            {renderActions(entry)}
           </Box>
         }
       >
         <Typography variant="body2" color="text.secondary">
-          {describeProgress(watchedCount, getAvailableEpisodes(entry))}
+          {progress}
         </Typography>
       </AnimeCard>
     )
@@ -128,15 +154,15 @@ export default function Library() {
 
       {status === 'ready' && entries.length > 0 && (
         <>
-          <Box role="search" aria-label="Filtros de la biblioteca" sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+          <Box role="search" aria-label="Filtros de la biblioteca" sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5, mb: 2 }}>
             <TextField
               label="Buscar en la biblioteca"
               size="small"
               value={filters.search}
               onChange={(event) => updateFilters({ search: event.target.value })}
-              sx={{ flexGrow: 1, minWidth: 200 }}
+              sx={{ flexGrow: 1, flexBasis: '100%', '@media (min-width:900px)': { flexBasis: 200 } }}
             />
-            <FormControl size="small" sx={{ minWidth: 160 }}>
+            <FormControl size="small" sx={{ flex: '1 1 140px', minWidth: 140 }}>
               <InputLabel id="filter-status-label">Estado</InputLabel>
               <Select
                 labelId="filter-status-label"
@@ -154,7 +180,7 @@ export default function Library() {
                 ))}
               </Select>
             </FormControl>
-            <FormControl size="small" sx={{ minWidth: 200 }}>
+            <FormControl size="small" sx={{ flex: '1 1 140px', minWidth: 140 }}>
               <InputLabel id="sort-label">Ordenar por</InputLabel>
               <Select
                 labelId="sort-label"
@@ -183,9 +209,29 @@ export default function Library() {
             </ToggleButton>
           </Box>
 
-          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }} aria-live="polite">
-            Mostrando {visible.length} de {entries.length}
-          </Typography>
+          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
+            <Typography variant="body2" color="text.secondary" aria-live="polite">
+              Mostrando {visible.length} de {entries.length}
+            </Typography>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              value={view}
+              aria-label="Tipo de vista"
+              onChange={(_event, next: string | null) => {
+                // Pulsar la vista ya activa deja el grupo sin valor: se ignora.
+                const chosen = LIBRARY_VIEWS.find((candidate) => candidate === next)
+                if (chosen) setView(chosen)
+              }}
+            >
+              <ToggleButton value="cards" aria-label="Vista de tarjetas">
+                <ViewAgendaIcon fontSize="small" />
+              </ToggleButton>
+              <ToggleButton value="compact" aria-label="Vista compacta">
+                <ViewListIcon fontSize="small" />
+              </ToggleButton>
+            </ToggleButtonGroup>
+          </Box>
 
           {visible.length === 0 ? (
             <Alert
@@ -201,7 +247,7 @@ export default function Library() {
               Ningún anime coincide con los filtros.
             </Alert>
           ) : (
-            <Grid container spacing={2}>
+            <Grid container spacing={view === 'compact' ? 1 : 2}>
               {visible.map((entry) => (
                 <Grid key={entry.anilistId} size={{ xs: 12, md: 6 }}>
                   {renderEntry(entry)}
