@@ -207,3 +207,63 @@ describe('getAnimeById', () => {
     await expect(service.getAnimeById(1)).rejects.toMatchObject({ kind: 'invalid-response' })
   })
 })
+
+describe('getSeasonLinks', () => {
+  const edge = (relationType: string, id: number, format: string | null, type = 'ANIME') => ({
+    relationType,
+    node: { id, type, format },
+  })
+  const media = (id: number, edges: unknown[], format = 'TV') => ({ id, format, relations: { edges } })
+
+  it('pide los ids de una vez y se queda solo con precuelas y secuelas de formato TV, ONA o TV corto', async () => {
+    const { service, fetchMock } = serviceWith(async () =>
+      jsonResponse({
+        data: {
+          Page: {
+            media: [
+              media(1, [
+                edge('SEQUEL', 2, 'TV'),
+                edge('SEQUEL', 3, 'MOVIE'),
+                edge('SEQUEL', 4, 'TV_SHORT'),
+                edge('SIDE_STORY', 5, 'ONA'),
+                edge('SEQUEL', 6, 'TV', 'MANGA'),
+                edge('SEQUEL', 7, null),
+                edge('SEQUEL', 1, 'TV'),
+              ]),
+              media(2, [edge('PREQUEL', 1, 'TV'), edge('PREQUEL', 8, 'ONA')], 'TV'),
+              { id: 'x' },
+            ],
+          },
+        },
+      }),
+    )
+
+    const links = await service.getSeasonLinks([1, 2, 2])
+
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(JSON.parse(init.body as string).variables).toEqual({ ids: [1, 2], perPage: 2 })
+    expect(links).toEqual([
+      { anilistId: 1, format: 'TV', prequels: [], sequels: [2, 4] },
+      { anilistId: 2, format: 'TV', prequels: [1, 8], sequels: [] },
+    ])
+  })
+
+  it('divide en tandas de 50 y no consulta sin ids', async () => {
+    const { service, fetchMock } = serviceWith(async () => jsonResponse({ data: { Page: { media: [] } } }))
+    expect(await service.getSeasonLinks([])).toEqual([])
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    await service.getSeasonLinks(Array.from({ length: 120 }, (_, i) => i + 1))
+
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
+    const sizes = calls.map(([, init]) => JSON.parse(init.body as string).variables.ids.length)
+    expect(sizes).toEqual([50, 50, 20])
+  })
+
+  it('rechaza una respuesta con forma inesperada y propaga los errores de la API', async () => {
+    const bad = serviceWith(async () => jsonResponse({ data: {} }))
+    await expect(bad.service.getSeasonLinks([1])).rejects.toMatchObject({ kind: 'invalid-response' })
+    const limited = serviceWith(async () => new Response('{}', { status: 429 }))
+    await expect(limited.service.getSeasonLinks([1])).rejects.toMatchObject({ kind: 'rate-limit' })
+  })
+})

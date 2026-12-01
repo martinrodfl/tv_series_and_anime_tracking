@@ -3,6 +3,7 @@ import {
   type AnimeMetadata,
   type LibraryEntry,
   type LibraryEntryChanges,
+  type SeriesAssignment,
   type WatchedEpisode,
 } from '../types/anime'
 import { getAvailableEpisodes, MAX_EPISODE_NUMBER } from '../utils/progress'
@@ -66,6 +67,8 @@ export function createAnimeRepository(database: AnimeDatabase = defaultDb) {
           rating: null,
           addedAt: now,
           updatedAt: now,
+          seriesId: null,
+          seriesOrder: null,
         }
         await library.add(entry)
         return entry
@@ -96,6 +99,31 @@ export function createAnimeRepository(database: AnimeDatabase = defaultDb) {
         await library.put(updated)
         return updated
       })
+    },
+
+    /**
+     * Asigna anime a series (o los deja sueltos con null) en una transacción. No cambia `updatedAt`:
+     * agrupar no es una modificación del seguimiento. Los anime que ya no están en la biblioteca se ignoran.
+     */
+    async setSeries(assignments: SeriesAssignment[]): Promise<void> {
+      for (const { seriesId, seriesOrder } of assignments) {
+        if ((seriesId === null) !== (seriesOrder === null)) {
+          throw new RangeError('seriesId y seriesOrder deben informarse juntos')
+        }
+        if (seriesId !== null && (!isPositiveInteger(seriesId) || !isPositiveInteger(seriesOrder))) {
+          throw new RangeError('seriesId y seriesOrder deben ser enteros positivos')
+        }
+      }
+      await database.transaction('rw', library, async () => {
+        for (const { anilistId, seriesId, seriesOrder } of assignments) {
+          await library.update(anilistId, { seriesId, seriesOrder })
+        }
+      })
+    },
+
+    /** Deshace una serie completa: todas sus temporadas quedan sueltas. */
+    async clearSeries(seriesId: number): Promise<void> {
+      await library.where('seriesId').equals(seriesId).modify({ seriesId: null, seriesOrder: null })
     },
 
     /** Actualiza solo los metadatos de AniList (total, próximo episodio…); no toca datos personales ni `updatedAt`. */

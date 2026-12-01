@@ -15,6 +15,8 @@ const entry = (anilistId: number, overrides: Partial<LibraryEntry> = {}): Librar
   rating: null,
   addedAt: anilistId,
   updatedAt: anilistId,
+  seriesId: null,
+  seriesOrder: null,
   ...overrides,
 })
 

@@ -12,10 +12,12 @@ interface CompactAnimeRowProps {
   /** Texto breve bajo el título (estado, progreso…). */
   details: string
   actions?: ReactNode
+  /** Líneas máximas del título antes de recortarlo con «…» (1 por defecto). */
+  titleLines?: number
 }
 
 /** Fila densa para ver muchos anime a la vez: miniatura, título en una línea, detalle y acciones. */
-export default function CompactAnimeRow({ anime, details, actions }: CompactAnimeRowProps) {
+export default function CompactAnimeRow({ anime, details, actions, titleLines = 1 }: CompactAnimeRowProps) {
   const title = getDisplayTitle(anime)
 
   return (
@@ -33,12 +35,26 @@ export default function CompactAnimeRow({ anime, details, actions }: CompactAnim
         <Box role="img" aria-label="Sin portada" sx={{ width: 40, height: 56, flexShrink: 0, bgcolor: 'action.hover', borderRadius: 0.5 }} />
       )}
       <Box sx={{ flexGrow: 1, minWidth: 0 }}>
-        <Typography variant="subtitle2" component="h2" noWrap sx={{ fontWeight: 600 }}>
+        <Typography
+          variant="subtitle2"
+          component="h2"
+          noWrap={titleLines === 1}
+          sx={{
+            fontWeight: 600,
+            ...(titleLines > 1 && {
+              display: '-webkit-box',
+              WebkitBoxOrient: 'vertical',
+              WebkitLineClamp: titleLines,
+              overflow: 'hidden',
+              overflowWrap: 'anywhere',
+            }),
+          }}
+        >
           <Link component={RouterLink} to={`/anime/${anime.anilistId}`} color="inherit" underline="hover">
             {title}
           </Link>
         </Typography>
-        <Typography variant="caption" color="text.secondary" component="p" noWrap>
+        <Typography variant="caption" color="text.secondary" component="p" noWrap={titleLines === 1}>
           {details}
         </Typography>
       </Box>

@@ -2,12 +2,20 @@ import { ThemeProvider } from '@mui/material/styles'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { darkTheme } from '../app/theme'
 import { animeRepository } from '../db/anime.repository'
 import { db } from '../db/database'
+import * as anilist from '../services/anilist.service'
 import type { AnimeMetadata, LibraryEntryChanges } from '../types/anime'
 import Library from './Library'
+
+vi.mock('../services/anilist.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../services/anilist.service')>()),
+  getSeasonLinks: vi.fn(),
+}))
+
+const getSeasonLinks = vi.mocked(anilist.getSeasonLinks)
 
 const anime = (anilistId: number, romaji: string, overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
   anilistId,
@@ -39,6 +47,7 @@ function renderLibrary(path = '/library') {
 const titles = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
 
 beforeEach(async () => {
+  getSeasonLinks.mockReset()
   localStorage.clear()
   await db.library.clear()
   await db.watchedEpisodes.clear()
@@ -194,5 +203,157 @@ describe('/library', () => {
 
     await waitFor(async () => expect(await animeRepository.getLibraryEntry(1)).toBeUndefined())
     expect(await animeRepository.getWatchedEpisodes(1)).toEqual([])
+  })
+})
+
+describe('/library: temporadas', () => {
+  const links = [
+    { anilistId: 10, format: 'TV', prequels: [], sequels: [11] },
+    { anilistId: 11, format: 'TV', prequels: [10], sequels: [] },
+  ]
+
+  beforeEach(async () => {
+    await seed(anime(10, 'Frieren', { episodes: 28 }), { userStatus: 'watching' }, 10)
+    await seed(anime(11, 'Frieren Season 2', { episodes: 10 }), {}, 2)
+    await seed(anime(20, 'Naruto'))
+  })
+
+  async function detectAndConfirm(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Temporadas encontradas' })
+    await user.click(within(dialog).getByRole('button', { name: 'Agrupar seleccionadas' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  }
+
+  it('propone la serie con sus temporadas en orden y no agrupa nada hasta confirmar', async () => {
+    getSeasonLinks.mockResolvedValue(links)
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Temporadas encontradas' })
+    expect(within(dialog).getByRole('checkbox', { name: 'Frieren (2 temporadas)' })).toBeChecked()
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Frieren', 'Frieren Season 2'])
+    expect(getSeasonLinks).toHaveBeenCalledWith(expect.arrayContaining([10, 11, 20]))
+    expect((await animeRepository.getLibraryEntry(10))?.seriesId).toBeNull()
+
+    await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect((await animeRepository.getLibraryEntry(10))?.seriesId).toBeNull()
+    expect(titles()).toContain('Frieren Season 2')
+  })
+
+  it('al confirmar muestra una fila por serie con el progreso conjunto y las temporadas al abrirla', async () => {
+    getSeasonLinks.mockResolvedValue(links)
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await detectAndConfirm(user)
+
+    await waitFor(() => expect(titles()).toEqual(['Naruto', 'Frieren']))
+    expect(screen.getByText('2 temporadas · 12 / 38 (32 %)')).toBeInTheDocument()
+    expect(await animeRepository.getLibraryEntry(11)).toMatchObject({ seriesId: 10, seriesOrder: 2 })
+    expect(screen.queryByText('Frieren Season 2')).not.toBeInTheDocument()
+
+    const toggle = screen.getByRole('button', { name: 'Temporadas de «Frieren»' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(await screen.findByText('Frieren Season 2')).toBeInTheDocument()
+    expect(screen.getByText('2 / 10 (20 %)')).toBeInTheDocument()
+  })
+
+  it('en la vista compacta indica el número de temporada dentro de la serie', async () => {
+    localStorage.setItem('anime-tracker:library-view', 'compact')
+    await animeRepository.setSeries([
+      { anilistId: 10, seriesId: 10, seriesOrder: 1 },
+      { anilistId: 11, seriesId: 10, seriesOrder: 2 },
+    ])
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'Temporadas de «Frieren»' }))
+
+    expect(await screen.findByText('Temporada 1 · Viendo · 10 / 28 (36 %)')).toBeInTheDocument()
+    expect(screen.getByText('Temporada 2 · Planeado · 2 / 10 (20 %)')).toBeInTheDocument()
+  })
+
+  it('agrupar no altera el seguimiento ni la fecha de modificación', async () => {
+    const before = await animeRepository.getLibraryEntry(11)
+    getSeasonLinks.mockResolvedValue(links)
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await detectAndConfirm(user)
+
+    await waitFor(async () => expect((await animeRepository.getLibraryEntry(11))?.seriesId).toBe(10))
+    expect(await animeRepository.getLibraryEntry(11)).toMatchObject({ updatedAt: before?.updatedAt, userStatus: before?.userStatus })
+    expect(await animeRepository.getWatchedEpisodes(11)).toHaveLength(2)
+  })
+
+  it('avisa cuando no hay nada por agrupar', async () => {
+    getSeasonLinks.mockResolvedValue([])
+    renderLibrary()
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+
+    expect(await screen.findByText('No hay temporadas nuevas por agrupar.')).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('muestra el error de AniList sin modificar nada', async () => {
+    getSeasonLinks.mockRejectedValue(new anilist.AniListError('rate-limit', 'Demasiadas peticiones a AniList.'))
+    renderLibrary()
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+
+    expect(await screen.findByText('Demasiadas peticiones a AniList.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Detectar temporadas' })).toBeEnabled()
+  })
+
+  it('permite sacar una temporada de la serie y separar la serie completa', async () => {
+    await animeRepository.setSeries([
+      { anilistId: 10, seriesId: 10, seriesOrder: 1 },
+      { anilistId: 11, seriesId: 10, seriesOrder: 2 },
+    ])
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'Temporadas de «Frieren»' }))
+    await user.click(await screen.findByRole('button', { name: 'Sacar «Frieren Season 2» de la serie' }))
+
+    await waitFor(async () => expect(await animeRepository.getLibraryEntry(11)).toMatchObject({ seriesId: null }))
+    // Con una sola temporada la serie deja de mostrarse como grupo.
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Temporadas de «Frieren»' })).not.toBeInTheDocument())
+    expect(titles()).toEqual(expect.arrayContaining(['Frieren', 'Frieren Season 2', 'Naruto']))
+    expect(await animeRepository.getWatchedEpisodes(11)).toHaveLength(2)
+  })
+
+  it('separar la serie deja todas sus temporadas sueltas', async () => {
+    await animeRepository.setSeries([
+      { anilistId: 10, seriesId: 10, seriesOrder: 1 },
+      { anilistId: 11, seriesId: 10, seriesOrder: 2 },
+    ])
+    renderLibrary()
+
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Separar la serie «Frieren»' }))
+
+    await waitFor(async () => expect(await animeRepository.getLibraryEntry(10)).toMatchObject({ seriesId: null }))
+    expect(await animeRepository.getLibraryEntry(11)).toMatchObject({ seriesId: null })
+    await waitFor(() => expect(titles()).toHaveLength(3))
+  })
+
+  it('los filtros se aplican a las temporadas y una serie con una sola visible se muestra suelta', async () => {
+    await animeRepository.setSeries([
+      { anilistId: 10, seriesId: 10, seriesOrder: 1 },
+      { anilistId: 11, seriesId: 10, seriesOrder: 2 },
+    ])
+    renderLibrary('/library?status=watching')
+
+    expect(await screen.findByText('Mostrando 1 de 3')).toBeInTheDocument()
+    expect(titles()).toEqual(['Frieren'])
+    expect(screen.queryByRole('button', { name: /Temporadas de/ })).not.toBeInTheDocument()
   })
 })

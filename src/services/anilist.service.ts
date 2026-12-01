@@ -1,3 +1,4 @@
+import { SEASON_FORMATS } from '../utils/series'
 import type {
   AnimeDates,
   AnimeDetail,
@@ -5,6 +6,7 @@ import type {
   AnimeSearchResult,
   PartialDate,
   SearchPage,
+  SeasonLinks,
 } from '../types/anime'
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co'
@@ -44,6 +46,26 @@ query ($id: Int!) {
     endDate { year month day }
   }
 }`
+
+// Solo se piden las relaciones (sin títulos ni portadas): hasta 50 anime por petición.
+const RELATIONS_QUERY = `
+query ($ids: [Int], $perPage: Int!) {
+  Page(page: 1, perPage: $perPage) {
+    media(id_in: $ids, type: ANIME) {
+      id
+      format
+      relations {
+        edges {
+          relationType(version: 2)
+          node { id type format }
+        }
+      }
+    }
+  }
+}`
+
+/** Máximo de anime por petición de relaciones (límite de `perPage` en AniList). */
+export const RELATIONS_BATCH_SIZE = 50
 
 export type AniListErrorKind =
   | 'network'
@@ -165,6 +187,32 @@ function parseDetail(body: unknown): AnimeDetail {
   return { ...metadata, ...parseDates(media), description: toPlainText(asString(media.description)), genres }
 }
 
+function parseSeasonLinks(media: unknown): SeasonLinks | null {
+  if (!isRecord(media)) return null
+  const anilistId = asPositiveInteger(media.id)
+  if (anilistId === null) return null
+  const links: SeasonLinks = { anilistId, format: asString(media.format), prequels: [], sequels: [] }
+  const edges = isRecord(media.relations) && Array.isArray(media.relations.edges) ? media.relations.edges : []
+  for (const edge of edges) {
+    if (!isRecord(edge) || !isRecord(edge.node)) continue
+    const nodeId = asPositiveInteger(edge.node.id)
+    const nodeFormat = asString(edge.node.format)
+    if (nodeId === null || nodeId === anilistId || edge.node.type !== 'ANIME') continue
+    if (nodeFormat === null || !SEASON_FORMATS.includes(nodeFormat)) continue
+    if (edge.relationType === 'PREQUEL') links.prequels.push(nodeId)
+    else if (edge.relationType === 'SEQUEL') links.sequels.push(nodeId)
+  }
+  return links
+}
+
+function parseSeasonLinksPage(body: unknown): SeasonLinks[] {
+  const page = isRecord(body) && isRecord(body.data) ? body.data.Page : undefined
+  if (!isRecord(page) || !Array.isArray(page.media)) {
+    throw new AniListError('invalid-response', 'AniList devolvió una respuesta inesperada.')
+  }
+  return page.media.map(parseSeasonLinks).filter((links): links is SeasonLinks => links !== null)
+}
+
 // Una respuesta HTTP exitosa también puede traer `errors` de GraphQL.
 function parseGraphQLError(body: unknown): { message: string; status: unknown } | null {
   if (!isRecord(body) || !Array.isArray(body.errors) || body.errors.length === 0) return null
@@ -232,6 +280,18 @@ export function createAniListService(fetchImpl: FetchLike = (input, init) => fet
       return parseSearchPage(body, page)
     },
 
+    /** Precuelas y secuelas de muchos anime, en tandas de 50. Los ids que AniList no devuelva se omiten. */
+    async getSeasonLinks(anilistIds: number[], { signal }: RequestOptions = {}): Promise<SeasonLinks[]> {
+      const ids = [...new Set(anilistIds)]
+      const result: SeasonLinks[] = []
+      for (let start = 0; start < ids.length; start += RELATIONS_BATCH_SIZE) {
+        const batch = ids.slice(start, start + RELATIONS_BATCH_SIZE)
+        const body = await request(RELATIONS_QUERY, { ids: batch, perPage: batch.length }, signal)
+        result.push(...parseSeasonLinksPage(body))
+      }
+      return result
+    },
+
     async getAnimeById(anilistId: number, { signal }: RequestOptions = {}): Promise<AnimeDetail> {
       const body = await request(DETAIL_QUERY, { id: anilistId }, signal)
       return parseDetail(body)
@@ -239,4 +299,4 @@ export function createAniListService(fetchImpl: FetchLike = (input, init) => fet
   }
 }
 
-export const { searchAnime, getAnimeById } = createAniListService()
+export const { searchAnime, getAnimeById, getSeasonLinks } = createAniListService()

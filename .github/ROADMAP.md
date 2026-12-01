@@ -2,7 +2,7 @@
 
 Plan por etapas. Se implementa una a la vez y cada etapa debe quedar ejecutable. Las reglas permanentes del proyecto están en `.github/copilot-instructions.md`.
 
-**Etapa actual:** 6 (completa; MVP terminado)
+**Etapa actual:** 7 (completa; falta publicarla y revisarla en el dispositivo)
 
 ## Objetivo del MVP
 
@@ -83,6 +83,22 @@ No invertir tiempo en animaciones ni diseño sofisticado hasta que lo funcional 
 - [x] Definir una estrategia prudente para imágenes y recursos externos: solo portadas de `*.anilist.co` (https, con CORS), máximo 150 y 30 días, solo respuestas 200; la API GraphQL nunca se cachea.
 - [x] Verificar funcionamiento offline.
 - [x] Probar la instalación en escritorio y celular. (Instalada desde GitHub Pages; Chrome no reporta errores de manifest ni de instalabilidad.)
+
+## Etapa 7 — Agrupar temporadas
+
+Idea: ver como una sola serie los anime que AniList publica separados por temporada (p. ej. «Frieren» y «Frieren Season 2»), conservando el seguimiento de cada temporada por separado.
+
+Decisiones tomadas: detección automática **con confirmación**; solo cuentan las relaciones `PREQUEL`/`SEQUEL` entre anime de formato TV, ONA o TV corto (películas, OVAs y especiales no se agrupan); en la biblioteca, una fila por serie y las temporadas se ven al abrirla.
+
+- [x] Guardar la pertenencia a una serie en la biblioteca (`seriesId` y `seriesOrder`, ambos `null` si el anime va suelto): migración de Dexie y versión 2 del respaldo JSON (se siguen aceptando los respaldos de la versión 1).
+- [x] Servicio de AniList: consultar las relaciones de muchos anime en pocas peticiones (`id_in`, hasta 50 por petición) y quedarse solo con precuelas/secuelas de formato TV, ONA o TV corto.
+- [x] Lógica pura: proponer grupos (componentes conexos por relaciones), ordenar las temporadas por la cadena precuela → secuela y agrupar la lista de la biblioteca respetando filtros y orden.
+- [x] Botón «Detectar temporadas» en la biblioteca: muestra las series propuestas y solo agrupa las que el usuario confirme.
+- [x] Biblioteca: fila de serie con nº de temporadas y progreso total, que se abre para ver cada temporada (con su estado, progreso, favorito y quitar).
+- [x] Separar: sacar una temporada de la serie o deshacer la serie completa, sin borrar nada.
+- [x] Pruebas de la lógica, el servicio, el repositorio, la migración y las pantallas.
+
+Límites conocidos: solo se agrupan temporadas que estén en la biblioteca y sean vecinas directas en AniList (si falta la temporada intermedia no se enlazan); lo que el usuario rechace o separe puede volver a proponerse en la siguiente detección; una cadena larga puede mezclar series (p. ej. Naruto → Naruto Shippuden → Boruto), por eso cada grupo se confirma y cada temporada se puede sacar.
 
 ## Criterios de aceptación del MVP
 

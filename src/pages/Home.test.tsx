@@ -90,7 +90,7 @@ describe('Inicio: copia de seguridad', () => {
     const [filename, content] = vi.mocked(downloadTextFile).mock.calls[0]
     expect(filename).toMatch(/^anime-tracker-respaldo-\d{4}-\d{2}-\d{2}\.json$/)
     const parsed = JSON.parse(content)
-    expect(parsed).toMatchObject({ app: 'anime-tracker', version: 1 })
+    expect(parsed).toMatchObject({ app: 'anime-tracker', version: 2 })
     expect(parsed.library).toHaveLength(1)
     expect(parsed.watchedEpisodes).toHaveLength(2)
   })

@@ -15,6 +15,8 @@ const entry: LibraryEntry = {
   rating: 9,
   addedAt: 1000,
   updatedAt: 2000,
+  seriesId: null,
+  seriesOrder: null,
 }
 const watched: WatchedEpisode = { anilistId: 1, episodeNumber: 3, watchedAt: 1500 }
 
@@ -32,6 +34,23 @@ describe('parseBackup', () => {
     expect(parseBackup(createBackup([], []))).toMatchObject({ library: [], watchedEpisodes: [] })
   })
 
+  it('conserva la serie de cada anime', () => {
+    const data = valid()
+    data.library[0].seriesId = 154587
+    data.library[0].seriesOrder = 2
+    expect(parseBackup(data).library[0]).toMatchObject({ seriesId: 154587, seriesOrder: 2 })
+  })
+
+  it('acepta un respaldo de la versión 1 (sin series) y deja los anime sueltos', () => {
+    const data = valid()
+    data.version = 1
+    delete data.library[0].seriesId
+    delete data.library[0].seriesOrder
+    const backup = parseBackup(data)
+    expect(backup.version).toBe(2)
+    expect(backup.library[0]).toMatchObject({ seriesId: null, seriesOrder: null })
+  })
+
   it('descarta los campos desconocidos', () => {
     const data = valid()
     data.library[0].extra = 'x'
@@ -42,7 +61,7 @@ describe('parseBackup', () => {
   it.each([
     ['no es un objeto', [], /objeto JSON/],
     ['app incorrecta', { ...valid(), app: 'otra' }, /app:/],
-    ['versión no soportada', { ...valid(), version: 2 }, /version:/],
+    ['versión no soportada', { ...valid(), version: 3 }, /version:/],
     ['library que no es lista', { ...valid(), library: {} }, /library: debe ser una lista/],
   ])('rechaza un respaldo con %s', (_name, data, message) => {
     expect(() => parseBackup(data)).toThrow(BackupError)
@@ -64,6 +83,9 @@ describe('parseBackup', () => {
     ['portada que no es https', mutate((d) => (d.library[0].coverUrl = 'http://img/cover.jpg')), /coverUrl/],
     ['portada javascript:', mutate((d) => (d.library[0].coverUrl = 'javascript:alert(1)')), /coverUrl/],
     ['título que no es objeto', mutate((d) => (d.library[0].title = 'x')), /title/],
+    ['serie sin orden', mutate((d) => (d.library[0].seriesId = 5)), /seriesId/],
+    ['orden sin serie', mutate((d) => (d.library[0].seriesOrder = 1)), /seriesId/],
+    ['serie inválida', mutate((d) => { d.library[0].seriesId = 0; d.library[0].seriesOrder = 1 }), /seriesId/],
     ['total negativo', mutate((d) => (d.library[0].episodes = -1)), /episodes/],
     ['fecha inválida', mutate((d) => (d.library[0].addedAt = 'ayer')), /addedAt/],
     ['episodio visto inválido', mutate((d) => (d.watchedEpisodes[0].episodeNumber = 0)), /watchedEpisodes\[0\]\.episodeNumber/],

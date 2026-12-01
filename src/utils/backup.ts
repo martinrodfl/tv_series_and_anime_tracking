@@ -8,7 +8,9 @@ import {
 import { MAX_EPISODE_NUMBER } from './progress'
 
 export const BACKUP_APP = 'anime-tracker'
-export const BACKUP_VERSION = 1
+export const BACKUP_VERSION = 2
+// La versión 1 no tenía series: sus anime se importan como sueltos.
+const SUPPORTED_VERSIONS = [1, BACKUP_VERSION]
 
 export class BackupError extends Error {
   constructor(message: string) {
@@ -94,7 +96,17 @@ function parseEntry(raw: unknown, index: number): LibraryEntry {
     rating: readNullableInteger(entry.rating, `${path}.rating`, 1, 10),
     addedAt: readTimestamp(entry.addedAt, `${path}.addedAt`),
     updatedAt: readTimestamp(entry.updatedAt, `${path}.updatedAt`),
+    ...readSeries(entry, path),
   }
+}
+
+function readSeries(entry: Record<string, unknown>, path: string): Pick<LibraryEntry, 'seriesId' | 'seriesOrder'> {
+  const seriesId = readNullableInteger(entry.seriesId ?? null, `${path}.seriesId`, 1, Number.MAX_SAFE_INTEGER)
+  const seriesOrder = readNullableInteger(entry.seriesOrder ?? null, `${path}.seriesOrder`, 1, MAX_EPISODE_NUMBER)
+  if ((seriesId === null) !== (seriesOrder === null)) {
+    fail(`${path}.seriesId`, 'seriesId y seriesOrder deben informarse juntos')
+  }
+  return { seriesId, seriesOrder }
 }
 
 function parseWatched(raw: unknown, index: number): WatchedEpisode {
@@ -111,8 +123,8 @@ function parseWatched(raw: unknown, index: number): WatchedEpisode {
 export function parseBackup(input: unknown): BackupData {
   const root = isRecord(input) ? input : fail('El archivo', 'debe contener un objeto JSON')
   if (root.app !== BACKUP_APP) fail('app', `debe ser «${BACKUP_APP}»; no parece un respaldo de esta aplicación`)
-  if (root.version !== BACKUP_VERSION) {
-    fail('version', `no es compatible (se esperaba la versión ${BACKUP_VERSION})`)
+  if (typeof root.version !== 'number' || !SUPPORTED_VERSIONS.includes(root.version)) {
+    fail('version', `no es compatible (se aceptan las versiones ${SUPPORTED_VERSIONS.join(' y ')})`)
   }
   const exportedAt = typeof root.exportedAt === 'string' ? root.exportedAt : fail('exportedAt', 'debe ser texto')
 

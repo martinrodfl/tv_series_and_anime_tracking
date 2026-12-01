@@ -22,6 +22,10 @@ export interface LibraryEntry extends AnimeMetadata {
   rating: number | null
   addedAt: number
   updatedAt: number
+  /** Serie a la que pertenece (id de AniList de su primera temporada); null si va suelto. */
+  seriesId: number | null
+  /** Posición de la temporada dentro de la serie (1 = primera); null si va suelto. */
+  seriesOrder: number | null
 }
 
 export interface WatchedEpisode {
@@ -31,6 +35,13 @@ export interface WatchedEpisode {
 }
 
 /** Campos personales que el usuario puede modificar. */
+/** Asignación de un anime a una serie, o null para dejarlo suelto. */
+export interface SeriesAssignment {
+  anilistId: number
+  seriesId: number | null
+  seriesOrder: number | null
+}
+
 export type LibraryEntryChanges = Partial<Pick<LibraryEntry, 'userStatus' | 'favorite' | 'rating'>>
 
 /** Una página de resultados de búsqueda, ya en tipos internos. */
@@ -65,8 +76,16 @@ export interface AnimeDetail extends AnimeMetadata, AnimeDates {
 /** Contenido del archivo de respaldo JSON. */
 export interface BackupData {
   app: 'anime-tracker'
-  version: 1
+  version: 2
   exportedAt: string
   library: LibraryEntry[]
   watchedEpisodes: WatchedEpisode[]
+}
+
+/** Precuelas y secuelas directas (solo de formato TV, ONA o TV corto) de un anime, según AniList. */
+export interface SeasonLinks {
+  anilistId: number
+  format: string | null
+  prequels: number[]
+  sequels: number[]
 }

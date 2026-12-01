@@ -7,8 +7,8 @@ const NAME = 'anime-tracker-migration-test'
 
 afterEach(() => Dexie.delete(NAME))
 
-describe('migración a la versión 2', () => {
-  it('quita description y genres de lo ya guardado y conserva el resto, incluido el progreso', async () => {
+describe('migraciones', () => {
+  it('quita description y genres (v2), deja los anime sueltos (v3) y conserva el resto, incluido el progreso', async () => {
     const legacy = new Dexie(NAME)
     legacy.version(1).stores({
       library: 'anilistId, userStatus, addedAt, updatedAt',
@@ -32,6 +32,8 @@ describe('migración a la versión 2', () => {
       rating: 8,
       addedAt: 1,
       updatedAt: 2,
+      seriesId: null,
+      seriesOrder: null,
     })
     expect(await database.library.count()).toBe(2)
     expect(await database.watchedEpisodes.count()).toBe(1)

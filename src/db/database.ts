@@ -30,6 +30,20 @@ export function createDatabase(name = 'anime-tracker'): AnimeDatabase {
         }),
     )
 
+  // Agrupación de temporadas: los anime ya guardados quedan sueltos.
+  database
+    .version(3)
+    .stores({ library: 'anilistId, userStatus, addedAt, updatedAt, seriesId' })
+    .upgrade((transaction) =>
+      transaction
+        .table('library')
+        .toCollection()
+        .modify((entry: Record<string, unknown>) => {
+          entry.seriesId = null
+          entry.seriesOrder = null
+        }),
+    )
+
   return database
 }
 

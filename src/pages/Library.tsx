@@ -1,3 +1,5 @@
+import LinkIcon from '@mui/icons-material/Link'
+import LinkOffIcon from '@mui/icons-material/LinkOff'
 import ViewAgendaIcon from '@mui/icons-material/ViewAgenda'
 import ViewListIcon from '@mui/icons-material/ViewList'
 import Alert from '@mui/material/Alert'
@@ -7,6 +9,7 @@ import Chip from '@mui/material/Chip'
 import CircularProgress from '@mui/material/CircularProgress'
 import FormControl from '@mui/material/FormControl'
 import Grid from '@mui/material/Grid'
+import IconButton from '@mui/material/IconButton'
 import InputLabel from '@mui/material/InputLabel'
 import MenuItem from '@mui/material/MenuItem'
 import Select from '@mui/material/Select'
@@ -14,15 +17,20 @@ import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Typography from '@mui/material/Typography'
+import { useState } from 'react'
 import { Link as RouterLink, useSearchParams } from 'react-router'
 import AnimeCard from '../components/AnimeCard'
 import CompactAnimeRow from '../components/CompactAnimeRow'
 import FavoriteButton from '../components/FavoriteButton'
 import NoticeSnackbar from '../components/NoticeSnackbar'
 import RemoveAnimeButton from '../components/RemoveAnimeButton'
+import SeriesGroupRow from '../components/SeriesGroupRow'
+import SeriesSuggestionsDialog from '../components/SeriesSuggestionsDialog'
 import { useLibrary } from '../hooks/useLibrary'
 import { LIBRARY_VIEWS, useLibraryView } from '../hooks/useLibraryView'
 import { useNotice } from '../hooks/useNotice'
+import { useSeries } from '../hooks/useSeries'
+import { AniListError } from '../services/anilist.service'
 import { USER_STATUSES, type LibraryEntry } from '../types/anime'
 import { getDisplayTitle, USER_STATUS_LABELS } from '../utils/anime'
 import {
@@ -33,6 +41,7 @@ import {
   type LibraryFilters,
 } from '../utils/library'
 import { describeProgress, getAvailableEpisodes } from '../utils/progress'
+import { groupLibrary, summarizeSeriesProgress, type SeriesSuggestion } from '../utils/series'
 
 function readFilters(params: URLSearchParams): LibraryFilters {
   return {
@@ -56,8 +65,11 @@ function writeFilters(filters: LibraryFilters): URLSearchParams {
 export default function Library() {
   const { status, entries, watchedCounts, setFavorite, removeAnime } = useLibrary()
   const [params, setParams] = useSearchParams()
-  const { notice, clearNotice, run } = useNotice()
+  const { notice, setNotice, clearNotice, run } = useNotice()
   const { view, setView } = useLibraryView()
+  const series = useSeries()
+  const [detecting, setDetecting] = useState(false)
+  const [suggestions, setSuggestions] = useState<SeriesSuggestion[] | null>(null)
 
   const filters = readFilters(params)
   const visible = filterAndSortLibrary(entries, filters)
@@ -66,10 +78,44 @@ export default function Library() {
   const updateFilters = (changes: Partial<LibraryFilters>) =>
     setParams(writeFilters({ ...filters, ...changes }), { replace: true })
 
-  const renderActions = (entry: LibraryEntry) => {
+  const handleDetect = async () => {
+    setDetecting(true)
+    try {
+      const found = await series.detect(entries)
+      if (found.length === 0) setNotice({ severity: 'success', text: 'No hay temporadas nuevas por agrupar.' })
+      else setSuggestions(found)
+    } catch (error) {
+      setNotice({
+        severity: 'error',
+        text: error instanceof AniListError ? error.message : 'No se pudieron buscar las temporadas.',
+      })
+    } finally {
+      setDetecting(false)
+    }
+  }
+
+  const handleConfirmSeries = (selected: SeriesSuggestion[]) => {
+    setSuggestions(null)
+    return run(
+      () => series.apply(selected),
+      selected.length === 1 ? 'Serie agrupada.' : `${selected.length} series agrupadas.`,
+      'No se pudieron agrupar las temporadas.',
+    )
+  }
+
+  const renderActions = (entry: LibraryEntry, inSeries: boolean) => {
     const title = getDisplayTitle(entry)
     return (
       <>
+        {inSeries && (
+          <IconButton
+            size="small"
+            aria-label={`Sacar «${title}» de la serie`}
+            onClick={() => void run(() => series.release(entry.anilistId), null, 'No se pudo sacar la temporada de la serie.')}
+          >
+            <LinkOffIcon />
+          </IconButton>
+        )}
         <FavoriteButton
           favorite={entry.favorite}
           title={title}
@@ -92,18 +138,26 @@ export default function Library() {
     )
   }
 
-  const renderEntry = (entry: LibraryEntry) => {
+  const renderEntry = (entry: LibraryEntry, inSeries = false) => {
     const progress = describeProgress(watchedCounts.get(entry.anilistId) ?? 0, getAvailableEpisodes(entry))
 
     if (view === 'compact') {
       const details = [
+        inSeries && entry.seriesOrder !== null ? `Temporada ${entry.seriesOrder}` : null,
         USER_STATUS_LABELS[entry.userStatus],
         progress,
         entry.rating !== null ? `★ ${entry.rating}/10` : null,
       ]
         .filter(Boolean)
         .join(' · ')
-      return <CompactAnimeRow anime={entry} details={details} actions={renderActions(entry)} />
+      return (
+        <CompactAnimeRow
+          anime={entry}
+          details={details}
+          actions={renderActions(entry, inSeries)}
+          titleLines={inSeries ? 3 : 1}
+        />
+      )
     }
 
     return (
@@ -114,7 +168,7 @@ export default function Library() {
             <Chip label={USER_STATUS_LABELS[entry.userStatus]} size="small" />
             {entry.rating !== null && <Chip label={`★ ${entry.rating}/10`} size="small" variant="outlined" />}
             <Box sx={{ flexGrow: 1 }} />
-            {renderActions(entry)}
+            {renderActions(entry, inSeries)}
           </Box>
         }
       >
@@ -209,10 +263,18 @@ export default function Library() {
             </ToggleButton>
           </Box>
 
-          <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 2, mb: 2 }}>
-            <Typography variant="body2" color="text.secondary" aria-live="polite">
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, mb: 2 }}>
+            <Typography variant="body2" color="text.secondary" aria-live="polite" sx={{ flexGrow: 1 }}>
               Mostrando {visible.length} de {entries.length}
             </Typography>
+            <Button
+              size="small"
+              startIcon={detecting ? <CircularProgress size={16} /> : <LinkIcon />}
+              disabled={detecting}
+              onClick={() => void handleDetect()}
+            >
+              Detectar temporadas
+            </Button>
             <ToggleButtonGroup
               exclusive
               size="small"
@@ -248,14 +310,36 @@ export default function Library() {
             </Alert>
           ) : (
             <Grid container spacing={view === 'compact' ? 1 : 2}>
-              {visible.map((entry) => (
-                <Grid key={entry.anilistId} size={{ xs: 12, md: 6 }}>
-                  {renderEntry(entry)}
-                </Grid>
-              ))}
+              {groupLibrary(visible).map((item) =>
+                item.kind === 'single' ? (
+                  <Grid key={item.entry.anilistId} size={{ xs: 12, md: 6 }}>
+                    {renderEntry(item.entry)}
+                  </Grid>
+                ) : (
+                  <Grid key={`serie-${item.seriesId}`} size={{ xs: 12, md: 6 }}>
+                    <SeriesGroupRow
+                      members={item.members}
+                      progress={summarizeSeriesProgress(item.members, watchedCounts)}
+                      renderMember={(member) => renderEntry(member, true)}
+                      onDissolve={() =>
+                        void run(() => series.dissolve(item.seriesId), 'Serie separada.', 'No se pudo separar la serie.')
+                      }
+                    />
+                  </Grid>
+                ),
+              )}
             </Grid>
           )}
         </>
+      )}
+
+      {suggestions && (
+        <SeriesSuggestionsDialog
+          suggestions={suggestions}
+          titles={new Map(entries.map((entry) => [entry.anilistId, getDisplayTitle(entry)]))}
+          onCancel={() => setSuggestions(null)}
+          onConfirm={(selected) => void handleConfirmSeries(selected)}
+        />
       )}
 
       <NoticeSnackbar notice={notice} onClose={clearNotice} />

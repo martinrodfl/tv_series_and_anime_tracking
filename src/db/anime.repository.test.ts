@@ -41,7 +41,7 @@ describe('biblioteca', () => {
     expect(Object.keys((await repo.getLibraryEntry(1)) ?? {}).sort()).toEqual(
       [
         'addedAt', 'airingStatus', 'anilistId', 'coverUrl', 'episodes', 'favorite', 'format',
-        'nextEpisode', 'rating', 'title', 'updatedAt', 'userStatus',
+        'nextEpisode', 'rating', 'seriesId', 'seriesOrder', 'title', 'updatedAt', 'userStatus',
       ].sort(),
     )
   })
@@ -239,6 +239,82 @@ describe('marcar hasta un episodio', () => {
     await repo.addToLibrary(anime(1))
     await expect(repo.markEpisodesUpTo(1, 0)).rejects.toThrow(RangeError)
     await expect(repo.markEpisodesUpTo(99, 1)).rejects.toThrow(NotInLibraryError)
+  })
+})
+
+describe('series', () => {
+  beforeEach(async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(1000)
+    for (const id of [1, 2, 3]) await repo.addToLibrary(anime(id))
+    vi.setSystemTime(5000)
+  })
+
+  it('los anime nuevos van sueltos', async () => {
+    expect(await repo.getLibraryEntry(1)).toMatchObject({ seriesId: null, seriesOrder: null })
+  })
+
+  it('asigna temporadas a una serie sin tocar updatedAt', async () => {
+    await repo.setSeries([
+      { anilistId: 1, seriesId: 1, seriesOrder: 1 },
+      { anilistId: 2, seriesId: 1, seriesOrder: 2 },
+    ])
+
+    expect(await repo.getLibraryEntry(2)).toMatchObject({ seriesId: 1, seriesOrder: 2, updatedAt: 1000 })
+    expect(await repo.getLibraryEntry(3)).toMatchObject({ seriesId: null })
+  })
+
+  it('ignora anime que no están en la biblioteca y rechaza datos incoherentes', async () => {
+    await repo.setSeries([{ anilistId: 99, seriesId: 1, seriesOrder: 1 }])
+    expect(await repo.getLibraryEntry(99)).toBeUndefined()
+    await expect(repo.setSeries([{ anilistId: 1, seriesId: 1, seriesOrder: null }])).rejects.toThrow(RangeError)
+    await expect(repo.setSeries([{ anilistId: 1, seriesId: 0, seriesOrder: 1 }])).rejects.toThrow(RangeError)
+  })
+
+  it('es todo o nada: si una asignación es inválida no se aplica ninguna', async () => {
+    await expect(
+      repo.setSeries([
+        { anilistId: 1, seriesId: 1, seriesOrder: 1 },
+        { anilistId: 2, seriesId: 1, seriesOrder: null },
+      ]),
+    ).rejects.toThrow(RangeError)
+    expect(await repo.getLibraryEntry(1)).toMatchObject({ seriesId: null })
+  })
+
+  it('deshacer una serie deja sueltas todas sus temporadas y no toca otras series', async () => {
+    await repo.setSeries([
+      { anilistId: 1, seriesId: 1, seriesOrder: 1 },
+      { anilistId: 2, seriesId: 1, seriesOrder: 2 },
+      { anilistId: 3, seriesId: 3, seriesOrder: 1 },
+    ])
+
+    await repo.clearSeries(1)
+
+    expect(await repo.getLibraryEntry(1)).toMatchObject({ seriesId: null, seriesOrder: null })
+    expect(await repo.getLibraryEntry(2)).toMatchObject({ seriesId: null, seriesOrder: null })
+    expect(await repo.getLibraryEntry(3)).toMatchObject({ seriesId: 3, seriesOrder: 1 })
+  })
+
+  it('sacar una temporada la deja suelta y conserva su progreso', async () => {
+    await repo.setSeries([
+      { anilistId: 1, seriesId: 1, seriesOrder: 1 },
+      { anilistId: 2, seriesId: 1, seriesOrder: 2 },
+    ])
+    await repo.markEpisodeWatched(2, 1)
+
+    await repo.setSeries([{ anilistId: 2, seriesId: null, seriesOrder: null }])
+
+    expect(await repo.getLibraryEntry(2)).toMatchObject({ seriesId: null, seriesOrder: null })
+    expect(await repo.getWatchedEpisodes(2)).toHaveLength(1)
+    expect(await repo.getLibraryEntry(1)).toMatchObject({ seriesId: 1 })
+  })
+
+  it('el respaldo conserva las series', async () => {
+    await repo.setSeries([{ anilistId: 1, seriesId: 1, seriesOrder: 1 }])
+    const exported = await repo.exportData()
+    await repo.clearSeries(1)
+    await repo.importData(exported)
+    expect(await repo.getLibraryEntry(1)).toMatchObject({ seriesId: 1, seriesOrder: 1 })
   })
 })
 
