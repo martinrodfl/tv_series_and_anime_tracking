@@ -1,4 +1,4 @@
-import { SEASON_FORMATS } from '../utils/series'
+import { SERIES_FORMATS, SERIES_RELATION_TYPES } from '../utils/series'
 import type {
   AnimeDates,
   AnimeDetail,
@@ -6,7 +6,7 @@ import type {
   AnimeSearchResult,
   PartialDate,
   SearchPage,
-  SeasonLinks,
+  SeriesLinks,
 } from '../types/anime'
 
 const ANILIST_ENDPOINT = 'https://graphql.anilist.co'
@@ -54,6 +54,7 @@ query ($ids: [Int], $perPage: Int!) {
     media(id_in: $ids, type: ANIME) {
       id
       format
+      startDate { year month day }
       relations {
         edges {
           relationType(version: 2)
@@ -187,30 +188,34 @@ function parseDetail(body: unknown): AnimeDetail {
   return { ...metadata, ...parseDates(media), description: toPlainText(asString(media.description)), genres }
 }
 
-function parseSeasonLinks(media: unknown): SeasonLinks | null {
+function parseSeriesLinks(media: unknown): SeriesLinks | null {
   if (!isRecord(media)) return null
   const anilistId = asPositiveInteger(media.id)
   if (anilistId === null) return null
-  const links: SeasonLinks = { anilistId, format: asString(media.format), prequels: [], sequels: [] }
+  const related = new Set<number>()
   const edges = isRecord(media.relations) && Array.isArray(media.relations.edges) ? media.relations.edges : []
   for (const edge of edges) {
     if (!isRecord(edge) || !isRecord(edge.node)) continue
     const nodeId = asPositiveInteger(edge.node.id)
     const nodeFormat = asString(edge.node.format)
     if (nodeId === null || nodeId === anilistId || edge.node.type !== 'ANIME') continue
-    if (nodeFormat === null || !SEASON_FORMATS.includes(nodeFormat)) continue
-    if (edge.relationType === 'PREQUEL') links.prequels.push(nodeId)
-    else if (edge.relationType === 'SEQUEL') links.sequels.push(nodeId)
+    if (nodeFormat === null || !SERIES_FORMATS.includes(nodeFormat)) continue
+    if (typeof edge.relationType === 'string' && SERIES_RELATION_TYPES.includes(edge.relationType)) related.add(nodeId)
   }
-  return links
+  return {
+    anilistId,
+    format: asString(media.format),
+    startDate: parsePartialDate(media.startDate),
+    related: [...related],
+  }
 }
 
-function parseSeasonLinksPage(body: unknown): SeasonLinks[] {
+function parseSeriesLinksPage(body: unknown): SeriesLinks[] {
   const page = isRecord(body) && isRecord(body.data) ? body.data.Page : undefined
   if (!isRecord(page) || !Array.isArray(page.media)) {
     throw new AniListError('invalid-response', 'AniList devolvió una respuesta inesperada.')
   }
-  return page.media.map(parseSeasonLinks).filter((links): links is SeasonLinks => links !== null)
+  return page.media.map(parseSeriesLinks).filter((links): links is SeriesLinks => links !== null)
 }
 
 // Una respuesta HTTP exitosa también puede traer `errors` de GraphQL.
@@ -280,14 +285,14 @@ export function createAniListService(fetchImpl: FetchLike = (input, init) => fet
       return parseSearchPage(body, page)
     },
 
-    /** Precuelas y secuelas de muchos anime, en tandas de 50. Los ids que AniList no devuelva se omiten. */
-    async getSeasonLinks(anilistIds: number[], { signal }: RequestOptions = {}): Promise<SeasonLinks[]> {
+    /** Anime relacionados (misma serie) de muchos anime, en tandas de 50. Los ids que AniList no devuelva se omiten. */
+    async getSeriesLinks(anilistIds: number[], { signal }: RequestOptions = {}): Promise<SeriesLinks[]> {
       const ids = [...new Set(anilistIds)]
-      const result: SeasonLinks[] = []
+      const result: SeriesLinks[] = []
       for (let start = 0; start < ids.length; start += RELATIONS_BATCH_SIZE) {
         const batch = ids.slice(start, start + RELATIONS_BATCH_SIZE)
         const body = await request(RELATIONS_QUERY, { ids: batch, perPage: batch.length }, signal)
-        result.push(...parseSeasonLinksPage(body))
+        result.push(...parseSeriesLinksPage(body))
       }
       return result
     },
@@ -299,4 +304,4 @@ export function createAniListService(fetchImpl: FetchLike = (input, init) => fet
   }
 }
 
-export const { searchAnime, getAnimeById, getSeasonLinks } = createAniListService()
+export const { searchAnime, getAnimeById, getSeriesLinks } = createAniListService()

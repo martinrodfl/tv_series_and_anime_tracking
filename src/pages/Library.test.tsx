@@ -12,10 +12,10 @@ import Library from './Library'
 
 vi.mock('../services/anilist.service', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../services/anilist.service')>()),
-  getSeasonLinks: vi.fn(),
+  getSeriesLinks: vi.fn(),
 }))
 
-const getSeasonLinks = vi.mocked(anilist.getSeasonLinks)
+const getSeriesLinks = vi.mocked(anilist.getSeriesLinks)
 
 const anime = (anilistId: number, romaji: string, overrides: Partial<AnimeMetadata> = {}): AnimeMetadata => ({
   anilistId,
@@ -47,7 +47,7 @@ function renderLibrary(path = '/library') {
 const titles = () => screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)
 
 beforeEach(async () => {
-  getSeasonLinks.mockReset()
+  getSeriesLinks.mockReset()
   localStorage.clear()
   await db.library.clear()
   await db.watchedEpisodes.clear()
@@ -208,8 +208,8 @@ describe('/library', () => {
 
 describe('/library: temporadas', () => {
   const links = [
-    { anilistId: 10, format: 'TV', prequels: [], sequels: [11] },
-    { anilistId: 11, format: 'TV', prequels: [10], sequels: [] },
+    { anilistId: 10, format: 'TV', startDate: { year: 2023, month: 9, day: 29 }, related: [11] },
+    { anilistId: 11, format: 'TV', startDate: { year: 2026, month: 1, day: 16 }, related: [10] },
   ]
 
   beforeEach(async () => {
@@ -219,23 +219,23 @@ describe('/library: temporadas', () => {
   })
 
   async function detectAndConfirm(user: ReturnType<typeof userEvent.setup>) {
-    await user.click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Temporadas encontradas' })
+    await user.click(await screen.findByRole('button', { name: 'Detectar series' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Series encontradas' })
     await user.click(within(dialog).getByRole('button', { name: 'Agrupar seleccionadas' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
   }
 
   it('propone la serie con sus temporadas en orden y no agrupa nada hasta confirmar', async () => {
-    getSeasonLinks.mockResolvedValue(links)
+    getSeriesLinks.mockResolvedValue(links)
     const user = userEvent.setup()
     renderLibrary()
 
-    await user.click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+    await user.click(await screen.findByRole('button', { name: 'Detectar series' }))
 
-    const dialog = await screen.findByRole('dialog', { name: 'Temporadas encontradas' })
-    expect(within(dialog).getByRole('checkbox', { name: 'Frieren (2 temporadas)' })).toBeChecked()
+    const dialog = await screen.findByRole('dialog', { name: 'Series encontradas' })
+    expect(within(dialog).getByRole('checkbox', { name: 'Frieren (2 partes)' })).toBeChecked()
     expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Frieren', 'Frieren Season 2'])
-    expect(getSeasonLinks).toHaveBeenCalledWith(expect.arrayContaining([10, 11, 20]))
+    expect(getSeriesLinks).toHaveBeenCalledWith(expect.arrayContaining([10, 11, 20]))
     expect((await animeRepository.getLibraryEntry(10))?.seriesId).toBeNull()
 
     await user.click(within(dialog).getByRole('button', { name: 'Cancelar' }))
@@ -245,7 +245,7 @@ describe('/library: temporadas', () => {
   })
 
   it('al confirmar muestra una fila por serie con el progreso conjunto y las temporadas al abrirla', async () => {
-    getSeasonLinks.mockResolvedValue(links)
+    getSeriesLinks.mockResolvedValue(links)
     const user = userEvent.setup()
     renderLibrary()
 
@@ -256,7 +256,7 @@ describe('/library: temporadas', () => {
     expect(await animeRepository.getLibraryEntry(11)).toMatchObject({ seriesId: 10, seriesOrder: 2 })
     expect(screen.queryByText('Frieren Season 2')).not.toBeInTheDocument()
 
-    const toggle = screen.getByRole('button', { name: 'Temporadas de «Frieren»' })
+    const toggle = screen.getByRole('button', { name: 'Contenido de «Frieren»' })
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     await user.click(toggle)
 
@@ -274,15 +274,45 @@ describe('/library: temporadas', () => {
     const user = userEvent.setup()
     renderLibrary()
 
-    await user.click(await screen.findByRole('button', { name: 'Temporadas de «Frieren»' }))
+    await user.click(await screen.findByRole('button', { name: 'Contenido de «Frieren»' }))
 
     expect(await screen.findByText('Temporada 1 · Viendo · 10 / 28 (36 %)')).toBeInTheDocument()
     expect(screen.getByText('Temporada 2 · Planeado · 2 / 10 (20 %)')).toBeInTheDocument()
   })
 
+  it('mete una película entre las dos temporadas según su fecha y la etiqueta como película', async () => {
+    localStorage.setItem('anime-tracker:library-view', 'compact')
+    await seed(anime(12, 'Frieren: la película', { format: 'MOVIE', episodes: 1 }))
+    getSeriesLinks.mockResolvedValue([
+      { anilistId: 10, format: 'TV', startDate: { year: 2023, month: 9, day: 29 }, related: [12] },
+      { anilistId: 12, format: 'MOVIE', startDate: { year: 2024, month: 7, day: 1 }, related: [10, 11] },
+      { anilistId: 11, format: 'TV', startDate: { year: 2026, month: 1, day: 16 }, related: [12] },
+    ])
+    const user = userEvent.setup()
+    renderLibrary()
+
+    await user.click(await screen.findByRole('button', { name: 'Detectar series' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Series encontradas' })
+    expect(within(dialog).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Frieren',
+      'Frieren: la película (Película)',
+      'Frieren Season 2',
+    ])
+    await user.click(within(dialog).getByRole('button', { name: 'Agrupar seleccionadas' }))
+
+    expect(await screen.findByText(/^2 temporadas, 1 película · /)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Contenido de «Frieren»' }))
+    expect(await screen.findByText(/^Temporada 1 · /)).toBeInTheDocument()
+    expect(screen.getByText(/^Película · /)).toBeInTheDocument()
+    expect(screen.getByText(/^Temporada 2 · /)).toBeInTheDocument()
+    // Orden cronológico dentro de la serie: temporada 1, película, temporada 2.
+    // La cabecera de la serie y luego sus partes (se ignora dónde cae Naruto, que depende del reloj).
+    expect(titles().filter((t) => t?.startsWith('Frieren'))).toEqual(['Frieren', 'Frieren', 'Frieren: la película', 'Frieren Season 2'])
+  })
+
   it('agrupar no altera el seguimiento ni la fecha de modificación', async () => {
     const before = await animeRepository.getLibraryEntry(11)
-    getSeasonLinks.mockResolvedValue(links)
+    getSeriesLinks.mockResolvedValue(links)
     const user = userEvent.setup()
     renderLibrary()
 
@@ -294,23 +324,23 @@ describe('/library: temporadas', () => {
   })
 
   it('avisa cuando no hay nada por agrupar', async () => {
-    getSeasonLinks.mockResolvedValue([])
+    getSeriesLinks.mockResolvedValue([])
     renderLibrary()
 
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Detectar series' }))
 
-    expect(await screen.findByText('No hay temporadas nuevas por agrupar.')).toBeInTheDocument()
+    expect(await screen.findByText('No hay series nuevas por agrupar.')).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 
   it('muestra el error de AniList sin modificar nada', async () => {
-    getSeasonLinks.mockRejectedValue(new anilist.AniListError('rate-limit', 'Demasiadas peticiones a AniList.'))
+    getSeriesLinks.mockRejectedValue(new anilist.AniListError('rate-limit', 'Demasiadas peticiones a AniList.'))
     renderLibrary()
 
-    await userEvent.setup().click(await screen.findByRole('button', { name: 'Detectar temporadas' }))
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Detectar series' }))
 
     expect(await screen.findByText('Demasiadas peticiones a AniList.')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Detectar temporadas' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Detectar series' })).toBeEnabled()
   })
 
   it('permite sacar una temporada de la serie y separar la serie completa', async () => {
@@ -321,12 +351,12 @@ describe('/library: temporadas', () => {
     const user = userEvent.setup()
     renderLibrary()
 
-    await user.click(await screen.findByRole('button', { name: 'Temporadas de «Frieren»' }))
+    await user.click(await screen.findByRole('button', { name: 'Contenido de «Frieren»' }))
     await user.click(await screen.findByRole('button', { name: 'Sacar «Frieren Season 2» de la serie' }))
 
     await waitFor(async () => expect(await animeRepository.getLibraryEntry(11)).toMatchObject({ seriesId: null }))
     // Con una sola temporada la serie deja de mostrarse como grupo.
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Temporadas de «Frieren»' })).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Contenido de «Frieren»' })).not.toBeInTheDocument())
     expect(titles()).toEqual(expect.arrayContaining(['Frieren', 'Frieren Season 2', 'Naruto']))
     expect(await animeRepository.getWatchedEpisodes(11)).toHaveLength(2)
   })
@@ -354,6 +384,6 @@ describe('/library: temporadas', () => {
 
     expect(await screen.findByText('Mostrando 1 de 3')).toBeInTheDocument()
     expect(titles()).toEqual(['Frieren'])
-    expect(screen.queryByRole('button', { name: /Temporadas de/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Contenido de/ })).not.toBeInTheDocument()
   })
 })

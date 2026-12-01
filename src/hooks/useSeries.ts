@@ -1,5 +1,5 @@
 import { animeRepository } from '../db/anime.repository'
-import { getSeasonLinks } from '../services/anilist.service'
+import { getSeriesLinks } from '../services/anilist.service'
 import type { LibraryEntry } from '../types/anime'
 import { suggestSeries, toAssignments, type SeriesSuggestion } from '../utils/series'
 
@@ -8,7 +8,7 @@ export function useSeries() {
   return {
     /** Consulta las relaciones en AniList y propone series; no modifica nada. */
     async detect(entries: LibraryEntry[]): Promise<SeriesSuggestion[]> {
-      const links = await getSeasonLinks(entries.map((entry) => entry.anilistId))
+      const links = await getSeriesLinks(entries.map((entry) => entry.anilistId))
       return suggestSeries(entries, links)
     },
     /** Guarda las series confirmadas por el usuario. */

@@ -82,10 +82,11 @@ export interface BackupData {
   watchedEpisodes: WatchedEpisode[]
 }
 
-/** Precuelas y secuelas directas (solo de formato TV, ONA o TV corto) de un anime, según AniList. */
-export interface SeasonLinks {
+/** Anime relacionado con otro como parte de la misma serie (precuela, secuela, historia paralela o principal). */
+export interface SeriesLinks {
   anilistId: number
   format: string | null
-  prequels: number[]
-  sequels: number[]
+  startDate: PartialDate | null
+  /** Ids de los anime vecinos que pueden ser parte de la misma serie (sin música). */
+  related: number[]
 }

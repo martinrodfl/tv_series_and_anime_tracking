@@ -41,7 +41,13 @@ import {
   type LibraryFilters,
 } from '../utils/library'
 import { describeProgress, getAvailableEpisodes } from '../utils/progress'
-import { groupLibrary, summarizeSeriesProgress, type SeriesSuggestion } from '../utils/series'
+import {
+  describeSeriesPart,
+  groupLibrary,
+  seriesPartKind,
+  summarizeSeriesProgress,
+  type SeriesSuggestion,
+} from '../utils/series'
 
 function readFilters(params: URLSearchParams): LibraryFilters {
   return {
@@ -60,6 +66,14 @@ function writeFilters(filters: LibraryFilters): URLSearchParams {
   if (filters.favoritesOnly) params.set('fav', '1')
   if (filters.sort !== DEFAULT_LIBRARY_FILTERS.sort) params.set('sort', filters.sort)
   return params
+}
+
+const PART_LABELS = { season: null, movie: 'Película', ova: 'OVA', special: 'Especial' } as const
+
+/** Título para la lista de series propuestas; añade el tipo cuando no es una temporada. */
+function describeForSuggestion(entry: LibraryEntry): string {
+  const label = PART_LABELS[seriesPartKind(entry)]
+  return label ? `${getDisplayTitle(entry)} (${label})` : getDisplayTitle(entry)
 }
 
 export default function Library() {
@@ -82,12 +96,12 @@ export default function Library() {
     setDetecting(true)
     try {
       const found = await series.detect(entries)
-      if (found.length === 0) setNotice({ severity: 'success', text: 'No hay temporadas nuevas por agrupar.' })
+      if (found.length === 0) setNotice({ severity: 'success', text: 'No hay series nuevas por agrupar.' })
       else setSuggestions(found)
     } catch (error) {
       setNotice({
         severity: 'error',
-        text: error instanceof AniListError ? error.message : 'No se pudieron buscar las temporadas.',
+        text: error instanceof AniListError ? error.message : 'No se pudieron buscar las series.',
       })
     } finally {
       setDetecting(false)
@@ -99,7 +113,7 @@ export default function Library() {
     return run(
       () => series.apply(selected),
       selected.length === 1 ? 'Serie agrupada.' : `${selected.length} series agrupadas.`,
-      'No se pudieron agrupar las temporadas.',
+      'No se pudo agrupar la serie.',
     )
   }
 
@@ -111,7 +125,7 @@ export default function Library() {
           <IconButton
             size="small"
             aria-label={`Sacar «${title}» de la serie`}
-            onClick={() => void run(() => series.release(entry.anilistId), null, 'No se pudo sacar la temporada de la serie.')}
+            onClick={() => void run(() => series.release(entry.anilistId), null, 'No se pudo sacar el anime de la serie.')}
           >
             <LinkOffIcon />
           </IconButton>
@@ -138,12 +152,14 @@ export default function Library() {
     )
   }
 
-  const renderEntry = (entry: LibraryEntry, inSeries = false) => {
+  // `seriesMembers` solo se informa al dibujar una parte dentro de su serie.
+  const renderEntry = (entry: LibraryEntry, seriesMembers?: LibraryEntry[]) => {
+    const inSeries = seriesMembers !== undefined
     const progress = describeProgress(watchedCounts.get(entry.anilistId) ?? 0, getAvailableEpisodes(entry))
 
     if (view === 'compact') {
       const details = [
-        inSeries && entry.seriesOrder !== null ? `Temporada ${entry.seriesOrder}` : null,
+        seriesMembers ? describeSeriesPart(entry, seriesMembers) : null,
         USER_STATUS_LABELS[entry.userStatus],
         progress,
         entry.rating !== null ? `★ ${entry.rating}/10` : null,
@@ -273,7 +289,7 @@ export default function Library() {
               disabled={detecting}
               onClick={() => void handleDetect()}
             >
-              Detectar temporadas
+              Detectar series
             </Button>
             <ToggleButtonGroup
               exclusive
@@ -319,8 +335,9 @@ export default function Library() {
                   <Grid key={`serie-${item.seriesId}`} size={{ xs: 12, md: 6 }}>
                     <SeriesGroupRow
                       members={item.members}
+                      lead={item.lead}
                       progress={summarizeSeriesProgress(item.members, watchedCounts)}
-                      renderMember={(member) => renderEntry(member, true)}
+                      renderMember={(member) => renderEntry(member, item.members)}
                       onDissolve={() =>
                         void run(() => series.dissolve(item.seriesId), 'Serie separada.', 'No se pudo separar la serie.')
                       }
@@ -336,7 +353,7 @@ export default function Library() {
       {suggestions && (
         <SeriesSuggestionsDialog
           suggestions={suggestions}
-          titles={new Map(entries.map((entry) => [entry.anilistId, getDisplayTitle(entry)]))}
+          titles={new Map(entries.map((entry) => [entry.anilistId, describeForSuggestion(entry)]))}
           onCancel={() => setSuggestions(null)}
           onConfirm={(selected) => void handleConfirmSeries(selected)}
         />

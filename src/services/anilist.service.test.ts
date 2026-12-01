@@ -208,14 +208,19 @@ describe('getAnimeById', () => {
   })
 })
 
-describe('getSeasonLinks', () => {
+describe('getSeriesLinks', () => {
   const edge = (relationType: string, id: number, format: string | null, type = 'ANIME') => ({
     relationType,
     node: { id, type, format },
   })
-  const media = (id: number, edges: unknown[], format = 'TV') => ({ id, format, relations: { edges } })
+  const media = (id: number, edges: unknown[], format = 'TV', startDate: unknown = { year: 2020, month: 4, day: 5 }) => ({
+    id,
+    format,
+    startDate,
+    relations: { edges },
+  })
 
-  it('pide los ids de una vez y se queda solo con precuelas y secuelas de formato TV, ONA o TV corto', async () => {
+  it('pide los ids de una vez y se queda con las relaciones de la misma serie, incluidas películas', async () => {
     const { service, fetchMock } = serviceWith(async () =>
       jsonResponse({
         data: {
@@ -223,14 +228,22 @@ describe('getSeasonLinks', () => {
             media: [
               media(1, [
                 edge('SEQUEL', 2, 'TV'),
-                edge('SEQUEL', 3, 'MOVIE'),
-                edge('SEQUEL', 4, 'TV_SHORT'),
-                edge('SIDE_STORY', 5, 'ONA'),
+                edge('SIDE_STORY', 3, 'MOVIE'),
+                edge('PARENT', 4, 'OVA'),
+                edge('PREQUEL', 5, 'SPECIAL'),
+                edge('SEQUEL', 9, 'ONA'),
+                edge('SIDE_STORY', 10, 'MUSIC'),
+                edge('SPIN_OFF', 11, 'TV'),
+                edge('SUMMARY', 12, 'MOVIE'),
+                edge('ALTERNATIVE', 13, 'TV'),
+                edge('CHARACTER', 14, 'TV'),
+                edge('OTHER', 15, 'TV'),
                 edge('SEQUEL', 6, 'TV', 'MANGA'),
                 edge('SEQUEL', 7, null),
                 edge('SEQUEL', 1, 'TV'),
+                edge('SEQUEL', 2, 'TV'),
               ]),
-              media(2, [edge('PREQUEL', 1, 'TV'), edge('PREQUEL', 8, 'ONA')], 'TV'),
+              media(2, [edge('PREQUEL', 1, 'TV')], 'MOVIE', { year: 2021, month: null, day: null }),
               { id: 'x' },
             ],
           },
@@ -238,22 +251,29 @@ describe('getSeasonLinks', () => {
       }),
     )
 
-    const links = await service.getSeasonLinks([1, 2, 2])
+    const links = await service.getSeriesLinks([1, 2, 2])
 
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     expect(JSON.parse(init.body as string).variables).toEqual({ ids: [1, 2], perPage: 2 })
     expect(links).toEqual([
-      { anilistId: 1, format: 'TV', prequels: [], sequels: [2, 4] },
-      { anilistId: 2, format: 'TV', prequels: [1, 8], sequels: [] },
+      { anilistId: 1, format: 'TV', startDate: { year: 2020, month: 4, day: 5 }, related: [2, 3, 4, 5, 9] },
+      { anilistId: 2, format: 'MOVIE', startDate: { year: 2021, month: null, day: null }, related: [1] },
     ])
+  })
+
+  it('usa fecha nula cuando AniList no la informa', async () => {
+    const { service } = serviceWith(async () =>
+      jsonResponse({ data: { Page: { media: [media(1, [], 'TV', { year: null, month: null, day: null })] } } }),
+    )
+    expect((await service.getSeriesLinks([1]))[0].startDate).toBeNull()
   })
 
   it('divide en tandas de 50 y no consulta sin ids', async () => {
     const { service, fetchMock } = serviceWith(async () => jsonResponse({ data: { Page: { media: [] } } }))
-    expect(await service.getSeasonLinks([])).toEqual([])
+    expect(await service.getSeriesLinks([])).toEqual([])
     expect(fetchMock).not.toHaveBeenCalled()
 
-    await service.getSeasonLinks(Array.from({ length: 120 }, (_, i) => i + 1))
+    await service.getSeriesLinks(Array.from({ length: 120 }, (_, i) => i + 1))
 
     const calls = fetchMock.mock.calls as unknown as [string, RequestInit][]
     const sizes = calls.map(([, init]) => JSON.parse(init.body as string).variables.ids.length)
@@ -262,8 +282,8 @@ describe('getSeasonLinks', () => {
 
   it('rechaza una respuesta con forma inesperada y propaga los errores de la API', async () => {
     const bad = serviceWith(async () => jsonResponse({ data: {} }))
-    await expect(bad.service.getSeasonLinks([1])).rejects.toMatchObject({ kind: 'invalid-response' })
+    await expect(bad.service.getSeriesLinks([1])).rejects.toMatchObject({ kind: 'invalid-response' })
     const limited = serviceWith(async () => new Response('{}', { status: 429 }))
-    await expect(limited.service.getSeasonLinks([1])).rejects.toMatchObject({ kind: 'rate-limit' })
+    await expect(limited.service.getSeriesLinks([1])).rejects.toMatchObject({ kind: 'rate-limit' })
   })
 })

@@ -9,10 +9,13 @@ import { useId, useState, type ReactNode } from 'react'
 import type { LibraryEntry } from '../types/anime'
 import { coverImageUrl, getDisplayTitle } from '../utils/anime'
 import { describeProgress } from '../utils/progress'
+import { describeSeriesContents } from '../utils/series'
 
 interface SeriesGroupRowProps {
-  /** Temporadas ya ordenadas; la primera da nombre y portada a la serie. */
+  /** Partes de la serie en orden cronológico. */
   members: LibraryEntry[]
+  /** Da nombre y portada a la serie. */
+  lead: LibraryEntry
   progress: { watched: number; available: number | null }
   /** Cómo se dibuja cada temporada al abrir la serie. */
   renderMember: (member: LibraryEntry) => ReactNode
@@ -20,20 +23,19 @@ interface SeriesGroupRowProps {
 }
 
 /** Una fila por serie; al abrirla se ven sus temporadas, cada una con su propio seguimiento. */
-export default function SeriesGroupRow({ members, progress, renderMember, onDissolve }: SeriesGroupRowProps) {
+export default function SeriesGroupRow({ members, lead, progress, renderMember, onDissolve }: SeriesGroupRowProps) {
   const [expanded, setExpanded] = useState(false)
   const panelId = useId()
-  const first = members[0]
-  const title = getDisplayTitle(first)
-  const summary = `${members.length} temporadas · ${describeProgress(progress.watched, progress.available)}`
+  const title = getDisplayTitle(lead)
+  const summary = `${describeSeriesContents(members)} · ${describeProgress(progress.watched, progress.available)}`
 
   return (
     <Box>
       <Paper variant="outlined" sx={{ display: 'flex', alignItems: 'center', gap: 1.5, p: 0.75, pr: 0.5 }}>
-        {first.coverUrl ? (
+        {lead.coverUrl ? (
           <Box
             component="img"
-            src={coverImageUrl(first.coverUrl)}
+            src={coverImageUrl(lead.coverUrl)}
             alt=""
             loading="lazy"
             crossOrigin="anonymous"
@@ -57,7 +59,7 @@ export default function SeriesGroupRow({ members, progress, renderMember, onDiss
           size="small"
           aria-expanded={expanded}
           aria-controls={panelId}
-          aria-label={`Temporadas de «${title}»`}
+          aria-label={`Contenido de «${title}»`}
           onClick={() => setExpanded((value) => !value)}
         >
           <ExpandMoreIcon sx={{ transform: expanded ? 'rotate(180deg)' : 'none' }} />

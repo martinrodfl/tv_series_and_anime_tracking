@@ -88,17 +88,17 @@ No invertir tiempo en animaciones ni diseño sofisticado hasta que lo funcional 
 
 Idea: ver como una sola serie los anime que AniList publica separados por temporada (p. ej. «Frieren» y «Frieren Season 2»), conservando el seguimiento de cada temporada por separado.
 
-Decisiones tomadas: detección automática **con confirmación**; solo cuentan las relaciones `PREQUEL`/`SEQUEL` entre anime de formato TV, ONA o TV corto (películas, OVAs y especiales no se agrupan); en la biblioteca, una fila por serie y las temporadas se ven al abrirla.
+Decisiones tomadas: detección automática **con confirmación**; en la biblioteca, una fila por serie y su contenido se ve al abrirla. Inicialmente solo se agrupaban temporadas (TV, ONA, TV corto); se amplió para que **también entren películas, OVAs y especiales**, todo en **orden cronológico** por fecha de estreno (una película posterior a la temporada 1 aparece entre la 1 y la 2). Se enlazan por las relaciones `PREQUEL`, `SEQUEL`, `SIDE_STORY` y `PARENT`; quedan fuera `SPIN_OFF`, `SUMMARY`, `ALTERNATIVE`, `CHARACTER` y `OTHER`, y los anime de formato música.
 
 - [x] Guardar la pertenencia a una serie en la biblioteca (`seriesId` y `seriesOrder`, ambos `null` si el anime va suelto): migración de Dexie y versión 2 del respaldo JSON (se siguen aceptando los respaldos de la versión 1).
-- [x] Servicio de AniList: consultar las relaciones de muchos anime en pocas peticiones (`id_in`, hasta 50 por petición) y quedarse solo con precuelas/secuelas de formato TV, ONA o TV corto.
-- [x] Lógica pura: proponer grupos (componentes conexos por relaciones), ordenar las temporadas por la cadena precuela → secuela y agrupar la lista de la biblioteca respetando filtros y orden.
+- [x] Servicio de AniList: consultar las relaciones de muchos anime en pocas peticiones (`id_in`, hasta 50 por petición) y quedarse con las de tipo precuela/secuela/historia paralela/historia principal (sin música) y con la fecha de estreno de cada anime.
+- [x] Lógica pura: proponer grupos (componentes conexos por relaciones), ordenar el contenido por fecha de estreno y agrupar la lista de la biblioteca respetando filtros y orden.
 - [x] Botón «Detectar temporadas» en la biblioteca: muestra las series propuestas y solo agrupa las que el usuario confirme.
-- [x] Biblioteca: fila de serie con nº de temporadas y progreso total, que se abre para ver cada temporada (con su estado, progreso, favorito y quitar).
+- [x] Biblioteca: fila de serie con su contenido («2 temporadas, 1 película») y progreso total, que se abre para ver cada parte en orden cronológico (con su estado, progreso, favorito y quitar).
 - [x] Separar: sacar una temporada de la serie o deshacer la serie completa, sin borrar nada.
 - [x] Pruebas de la lógica, el servicio, el repositorio, la migración y las pantallas.
 
-Límites conocidos: solo se agrupan temporadas que estén en la biblioteca y sean vecinas directas en AniList (si falta la temporada intermedia no se enlazan); lo que el usuario rechace o separe puede volver a proponerse en la siguiente detección; una cadena larga puede mezclar series (p. ej. Naruto → Naruto Shippuden → Boruto), por eso cada grupo se confirma y cada temporada se puede sacar.
+Límites conocidos: solo se agrupa lo que esté en la biblioteca y sea vecino directo en AniList (si falta una pieza intermedia que no se tenga, no se enlazan); lo que el usuario rechace o separe puede volver a proponerse en la siguiente detección; una cadena larga puede mezclar series (p. ej. Naruto → Naruto Shippuden → Boruto), por eso cada grupo se confirma y cada temporada se puede sacar.
 
 ## Criterios de aceptación del MVP
 
