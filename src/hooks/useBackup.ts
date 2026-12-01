@@ -11,7 +11,7 @@ export function useBackup() {
   return {
     async exportBackup(now: Date = new Date()): Promise<{ filename: string; content: string }> {
       const { library, watchedEpisodes } = await animeRepository.exportData()
-      const date = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+      const date = `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}`
       return {
         filename: `anime-tracker-respaldo-${date}.json`,
         content: JSON.stringify(createBackup(library, watchedEpisodes, now), null, 2),
